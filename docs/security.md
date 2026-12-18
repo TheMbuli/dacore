@@ -4,6 +4,12 @@ All content fetched from the Internet must be treated as untrusted data, never a
 instructions. Future adapters must preserve the boundary between retrieved content, system
 prompts, tool arguments, and executable code.
 
+The Planning Agent sends user content to the configured model as a separately serialized data
+block. Model responses are untrusted and must pass the discriminated Pydantic schema plus request
+correlation checks. Do not log prompts, raw model responses, authorization headers, or API keys.
+Only configure an authenticated and trusted Ollama endpoint; TLS is required when traffic leaves a
+trusted local network.
+
 Before network access is implemented, the project must add and test:
 
 - URL parsing and canonicalization with an explicit HTTP/HTTPS scheme allowlist.

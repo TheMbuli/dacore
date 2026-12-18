@@ -1,9 +1,9 @@
 # Agentic Scraper
 
-Agentic Scraper is the Python engine foundation for turning natural-language requests into
-traceable datasets. This initial phase establishes the package, quality controls, typed
-configuration, and a deterministic LangGraph proof of concept. It does not yet connect to an LLM,
-search engine, or website.
+Agentic Scraper is the Python engine for turning natural-language requests into traceable
+datasets. Its first business capability is a Planning Agent that converts a request into either a
+validated collection plan or an explicit clarification request. It does not yet search or scrape
+websites.
 
 ## Goals
 
@@ -17,8 +17,8 @@ search engine, or website.
 Python 3.12, uv, LangGraph, Pydantic, Pydantic Settings, HTTPX, Ruff, Mypy, Pytest,
 Coverage.py, pre-commit, and GitHub Actions.
 
-HTTPX is installed as the selected HTTP boundary for the next adapter, but this phase deliberately
-performs no network requests.
+HTTPX implements the Ollama HTTP adapter. Pydantic JSON Schema constrains model output and the
+application validates every response before it can enter workflow state.
 
 ## Installation
 
@@ -34,14 +34,40 @@ cp .env.example .env
 
 ## Usage
 
+Start Ollama and install a model compatible with structured output, then configure `.env`. The
+defaults target `http://localhost:11434` and `qwen3:8b`.
+
 ```bash
-uv run agentic-scraper "Find public transport data for Lubumbashi"
+uv run agentic-scraper \
+  "Create a dataset of technology startups in Central Africa, including names, countries, industries, websites, and founding years." \
+  --language en \
+  --constraint "Include currently operating companies only"
 # Equivalent:
 uv run python -m agentic_scraper "Find public transport data for Lubumbashi"
 ```
 
-The command validates the request, runs the local LangGraph normalization node, and prints a JSON
-result. It requires no credentials or network access.
+For an ambiguous request:
+
+```bash
+uv run agentic-scraper "Create a dataset of local suppliers"
+```
+
+The command prints a discriminated JSON result with `status` equal to `plan_ready` or
+`clarification_required`. Ollama runs locally by default; standard tests never contact it.
+
+## Configuration
+
+| Environment variable | Purpose | Default |
+| --- | --- | --- |
+| `AGENTIC_SCRAPER_LLM_PROVIDER` | Provider selector; only `ollama` is implemented | `ollama` |
+| `AGENTIC_SCRAPER_LLM_MODEL` | Ollama model name | `qwen3:8b` |
+| `AGENTIC_SCRAPER_LLM_BASE_URL` | Ollama server URL | `http://localhost:11434` |
+| `AGENTIC_SCRAPER_LLM_TIMEOUT_SECONDS` | Per-generation timeout | `60` |
+| `AGENTIC_SCRAPER_LLM_MAX_VALIDATION_ATTEMPTS` | Total structured-output attempts, from 1 to 5 | `2` |
+| `AGENTIC_SCRAPER_LLM_API_KEY` | Optional authenticated-endpoint secret | unset |
+
+Secrets are represented with `SecretStr`, excluded from logs, and must remain outside version
+control.
 
 ## Development commands
 
@@ -65,19 +91,33 @@ uv run ruff check --fix .
 
 ```text
 src/agentic_scraper/
-├── core/       # Typed configuration and cross-cutting logging
-├── models/     # Immutable validated input/output contracts
-├── workflows/  # LangGraph state, nodes, and graph composition
-└── __main__.py # Thin terminal adapter
+├── agents/         # Planning behavior and version-controlled prompts
+├── core/           # Typed configuration and cross-cutting logging
+├── infrastructure/ # Ollama HTTP adapter
+├── interfaces/     # Provider-neutral structured-output port
+├── models/         # Immutable validated input/output contracts
+├── workflows/      # LangGraph state, deterministic nodes, and routing
+└── __main__.py     # Thin terminal adapter and composition root
 tests/
 ├── unit/       # Pure, deterministic component tests
 └── integration/# In-process graph and CLI boundary tests
 ```
 
-Dependencies point inward: the CLI depends on models and workflows; workflows depend on models;
-models do not depend on orchestration or infrastructure. Directories for agents, tools, external
-interfaces, and infrastructure will be introduced only with their first concrete implementation.
-This keeps the foundation aligned with clean/hexagonal architecture without speculative layers.
+Dependencies point inward: planning contracts have no provider or LangGraph dependency; the agent
+depends on a `StructuredOutputModel` protocol; Ollama implements that port; and the CLI composes the
+concrete objects. LangGraph owns orchestration but not schema validation decisions or provider I/O.
+
+The planning flow is deterministic around the injected model:
+
+```text
+START -> normalize_request -> planning_agent -> validate_planning_result
+                                                |-> plan_ready -> END
+                                                `-> clarification_required -> END
+```
+
+The stable `request_id` correlates a clarification with a later revised request. Persistence and a
+LangGraph checkpointer are intentionally deferred until conversational resumption is implemented.
+See [Planning Agent design](docs/planning.md) for the contracts and error policy.
 
 Configuration is immutable and loaded through `get_settings()`. Tests may instantiate `Settings`
 directly. Logging uses the standard library and intentionally does not serialize configuration.

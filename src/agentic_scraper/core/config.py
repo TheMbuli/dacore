@@ -1,8 +1,9 @@
 """Typed application configuration."""
 
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
+from pydantic import AnyHttpUrl, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +20,12 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    llm_provider: Literal["ollama"] = "ollama"
+    llm_model: str = "qwen3:8b"
+    llm_base_url: AnyHttpUrl = AnyHttpUrl("http://localhost:11434")
+    llm_api_key: SecretStr | None = None
+    llm_timeout_seconds: Annotated[float, Field(gt=0)] = 60.0
+    llm_max_validation_attempts: Annotated[int, Field(ge=1, le=5)] = 2
 
 
 @lru_cache(maxsize=1)

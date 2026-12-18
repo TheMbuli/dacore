@@ -15,6 +15,11 @@
 - Depend on protocols at external boundaries when multiple implementations or test substitution
   provides actual value. Prefer composition and explicit constructor/function arguments.
 - Never store mutable workflow or configuration state in module globals.
+- Keep planning contracts provider-independent and immutable. Use the discriminated
+  `PlanningResult` rather than nullable plan/clarification pairs.
+- Keep prompts in `agents/prompts.py`; never combine user data with system instructions.
+- Keep validation and workflow routing deterministic. LLM output is always untrusted until
+  Pydantic validation succeeds.
 
 ## Security
 

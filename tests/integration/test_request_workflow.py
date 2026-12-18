@@ -1,12 +1,74 @@
 """Integration tests for the minimal LangGraph workflow."""
 
 import json
+from collections.abc import Mapping
 
 import pytest
 
 from agentic_scraper.__main__ import main
+from agentic_scraper.agents.planning import PlanningAgent
+from agentic_scraper.interfaces.structured_output import ModelUnavailableError
+from agentic_scraper.models.planning import (
+    ClarificationRequired,
+    PlanningResult,
+    PlanReady,
+)
 from agentic_scraper.models.requests import DatasetRequest
+from agentic_scraper.workflows.planning import build_planning_graph, run_planning_workflow
 from agentic_scraper.workflows.request_normalization import normalize_dataset_request
+
+
+class StaticModel:
+    """Return one serialized planning result and capture the normalized prompt."""
+
+    def __init__(self, result: PlanningResult) -> None:
+        """Store the result returned by every completion."""
+        self._result = result
+        self.user_prompt = ""
+
+    def complete(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        json_schema: Mapping[str, object],
+    ) -> str:
+        """Return the configured result."""
+        assert system_prompt
+        assert json_schema
+        self.user_prompt = user_prompt
+        return self._result.model_dump_json()
+
+
+class ResultAgent(PlanningAgent):
+    """CLI test agent that aligns fixture correlation with the generated request."""
+
+    def __init__(self, result: PlanningResult) -> None:
+        """Store the planning result fixture."""
+        self._result = result
+
+    def plan(self, request: DatasetRequest) -> PlanningResult:
+        """Return the fixture with the CLI-generated request identifier."""
+        if isinstance(self._result, PlanReady):
+            plan = self._result.plan.model_copy(update={"request_id": request.request_id})
+            return self._result.model_copy(update={"plan": plan})
+        clarification = self._result.clarification.model_copy(
+            update={"request_id": request.request_id}
+        )
+        return self._result.model_copy(update={"clarification": clarification})
+
+
+class FailingAgent(PlanningAgent):
+    """CLI test agent that simulates an unavailable provider."""
+
+    def __init__(self) -> None:
+        """Create an agent without a model because every call fails."""
+
+    def plan(self, request: DatasetRequest) -> PlanningResult:
+        """Raise a provider availability failure."""
+        del request
+        msg = "offline"
+        raise ModelUnavailableError(msg)
 
 
 @pytest.mark.integration
@@ -19,10 +81,64 @@ def test_workflow_returns_structured_result(dataset_request: DatasetRequest) -> 
 
 
 @pytest.mark.integration
-def test_cli_prints_json_result(capsys: pytest.CaptureFixture[str]) -> None:
-    """The CLI should execute the workflow and emit machine-readable output."""
-    exit_code = main(["  Find   data for Lubumbashi.  "])
+def test_planning_workflow_routes_plan_ready(
+    dataset_request: DatasetRequest,
+    plan_ready: PlanReady,
+) -> None:
+    """A complete result should traverse normalization and the plan-ready route."""
+    model = StaticModel(plan_ready)
+    agent = PlanningAgent(model, max_validation_attempts=1)
+
+    final_state = build_planning_graph(agent).invoke(
+        {
+            "request": dataset_request,
+            "normalized_prompt": dataset_request.prompt,
+            "planning_result": None,
+            "route": None,
+        }
+    )
+
+    assert final_state["route"] == "plan_ready"
+    assert "Find public transport data for Lubumbashi." in model.user_prompt
+
+
+@pytest.mark.integration
+def test_planning_workflow_routes_clarification(
+    clarification_required: ClarificationRequired,
+) -> None:
+    """An ambiguous result should terminate on the clarification route."""
+    ambiguous_request = DatasetRequest(
+        request_id=clarification_required.clarification.request_id,
+        prompt="Create a dataset of local suppliers.",
+    )
+    agent = PlanningAgent(StaticModel(clarification_required), max_validation_attempts=1)
+
+    result = run_planning_workflow(ambiguous_request, agent)
+
+    assert isinstance(result, ClarificationRequired)
+
+
+@pytest.mark.integration
+def test_cli_prints_planning_json(
+    plan_ready: PlanReady,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The CLI should execute planning and emit machine-readable output."""
+    exit_code = main(
+        ["  Find   data for Lubumbashi.  ", "--language", "en"],
+        agent=ResultAgent(plan_ready),
+    )
 
     output = json.loads(capsys.readouterr().out)
     assert exit_code == 0
-    assert output["normalized_query"] == "Find data for Lubumbashi."
+    assert output["status"] == "plan_ready"
+
+
+@pytest.mark.integration
+def test_cli_reports_provider_failure(capsys: pytest.CaptureFixture[str]) -> None:
+    """The CLI should report provider failures without a traceback."""
+    exit_code = main(["Find data"], agent=FailingAgent())
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "Planning failed: offline" in captured.err
