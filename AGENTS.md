@@ -20,6 +20,10 @@
 - Keep prompts in `agents/prompts.py`; never combine user data with system instructions.
 - Keep validation and workflow routing deterministic. LLM output is always untrusted until
   Pydantic validation succeeds.
+- Use native `interrupt()` and `Command(resume=...)` for human input. Compile interruptible graphs
+  with a checkpointer and always supply a stable, session-scoped `thread_id`.
+- Keep all operations before an `interrupt()` pure or idempotent because LangGraph restarts the
+  interrupted node from its beginning on resume.
 
 ## Security
 

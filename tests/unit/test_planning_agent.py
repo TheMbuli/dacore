@@ -7,7 +7,13 @@ import pytest
 
 from agentic_scraper.agents.planning import InvalidPlanningResponseError, PlanningAgent
 from agentic_scraper.interfaces.structured_output import ModelUnavailableError
-from agentic_scraper.models.planning import ClarificationRequired, PlanReady
+from agentic_scraper.models.planning import (
+    ClarificationAnswer,
+    ClarificationExchange,
+    ClarificationRequired,
+    ClarificationResponse,
+    PlanReady,
+)
 from agentic_scraper.models.requests import DatasetRequest
 
 EXPECTED_RETRY_CALLS = 2
@@ -98,6 +104,37 @@ def test_mismatched_request_id_is_retried(
 
     assert result == plan_ready
     assert len(model.prompts) == EXPECTED_RETRY_CALLS
+
+
+def test_answered_clarifications_are_included_as_structured_context(
+    dataset_request: DatasetRequest,
+    clarification_required: ClarificationRequired,
+    plan_ready: PlanReady,
+) -> None:
+    """Every prior human answer should be passed separately from the original request."""
+    clarification = clarification_required.clarification
+    response = ClarificationResponse(
+        action="answer",
+        request_id=clarification.request_id,
+        clarification_id=clarification.clarification_id,
+        answers=(
+            ClarificationAnswer(
+                question=clarification.questions[0],
+                answer="DR Congo and Rwanda",
+            ),
+        ),
+    )
+    exchange = ClarificationExchange(request=clarification, response=response)
+    model = QueueModel([plan_ready.model_dump_json()])
+
+    result = PlanningAgent(model, max_validation_attempts=1).plan(
+        dataset_request,
+        (exchange,),
+    )
+
+    assert result == plan_ready
+    assert "<clarification_history>" in model.prompts[0][1]
+    assert "DR Congo and Rwanda" in model.prompts[0][1]
 
 
 def test_invalid_output_exhausts_attempt_limit(dataset_request: DatasetRequest) -> None:

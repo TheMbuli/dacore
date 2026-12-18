@@ -52,8 +52,18 @@ For an ambiguous request:
 uv run agentic-scraper "Create a dataset of local suppliers"
 ```
 
-The command prints a discriminated JSON result with `status` equal to `plan_ready` or
-`clarification_required`. Ollama runs locally by default; standard tests never contact it.
+By default, the command remains non-interactive and prints a discriminated JSON result with
+`status` equal to `plan_ready` or `clarification_required`. To answer clarification questions and
+resume the same checkpointed session:
+
+```bash
+uv run agentic-scraper \
+  "Create a dataset of African technology startups" \
+  --interactive
+```
+
+Enter `/cancel` at any question to terminate explicitly. Ollama runs locally by default; standard
+tests never contact it.
 
 ## Configuration
 
@@ -64,6 +74,7 @@ The command prints a discriminated JSON result with `status` equal to `plan_read
 | `AGENTIC_SCRAPER_LLM_BASE_URL` | Ollama server URL | `http://localhost:11434` |
 | `AGENTIC_SCRAPER_LLM_TIMEOUT_SECONDS` | Per-generation timeout | `60` |
 | `AGENTIC_SCRAPER_LLM_MAX_VALIDATION_ATTEMPTS` | Total structured-output attempts, from 1 to 5 | `2` |
+| `AGENTIC_SCRAPER_PLANNING_MAX_CLARIFICATION_CYCLES` | Human clarification cycles, from 1 to 10 | `3` |
 | `AGENTIC_SCRAPER_LLM_API_KEY` | Optional authenticated-endpoint secret | unset |
 
 Secrets are represented with `SecretStr`, excluded from logs, and must remain outside version
@@ -107,17 +118,24 @@ Dependencies point inward: planning contracts have no provider or LangGraph depe
 depends on a `StructuredOutputModel` protocol; Ollama implements that port; and the CLI composes the
 concrete objects. LangGraph owns orchestration but not schema validation decisions or provider I/O.
 
-The planning flow is deterministic around the injected model:
+The planning flow uses native LangGraph interrupts and checkpointing:
 
 ```text
 START -> normalize_request -> planning_agent -> validate_planning_result
                                                 |-> plan_ready -> END
-                                                `-> clarification_required -> END
+                                                |-> clarification limit -> END
+                                                `-> clarification_required
+                                                          |
+                                                   human interrupt
+                                                          |
+                                                   answer -> planning_agent
+                                                   cancel -> END
 ```
 
-The stable `request_id` correlates a clarification with a later revised request. Persistence and a
-LangGraph checkpointer are intentionally deferred until conversational resumption is implemented.
-See [Planning Agent design](docs/planning.md) for the contracts and error policy.
+`PlanningSessionManager` assigns a unique `thread_id`, and `InMemorySaver` isolates checkpoints by
+session. `request_id` and `clarification_id` prevent cross-session and stale responses. Checkpoints
+exist only for the lifetime of the current process; restarting the CLI loses suspended sessions.
+See [Planning Agent design](docs/planning.md) for the complete lifecycle and error policy.
 
 Configuration is immutable and loaded through `get_settings()`. Tests may instantiate `Settings`
 directly. Logging uses the standard library and intentionally does not serialize configuration.

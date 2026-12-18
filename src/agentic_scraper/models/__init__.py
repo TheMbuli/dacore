@@ -1,15 +1,20 @@
 """Validated application data contracts."""
 
 from agentic_scraper.models.planning import (
+    ClarificationAnswer,
+    ClarificationExchange,
     ClarificationRequest,
     ClarificationRequired,
+    ClarificationResponse,
     CollectionConstraints,
     CollectionPlan,
     DatasetSchema,
     DataType,
     FieldDefinition,
     OperationalLimits,
+    PlanningOutcome,
     PlanningResult,
+    PlanningTerminated,
     PlanReady,
     SearchStrategy,
     SourceType,
@@ -17,10 +22,14 @@ from agentic_scraper.models.planning import (
     UserCollectionConstraints,
 )
 from agentic_scraper.models.requests import DatasetRequest, NormalizedRequest
+from agentic_scraper.models.sessions import PlanningSessionSnapshot, PlanningSessionStatus
 
 __all__ = [
+    "ClarificationAnswer",
+    "ClarificationExchange",
     "ClarificationRequest",
     "ClarificationRequired",
+    "ClarificationResponse",
     "CollectionConstraints",
     "CollectionPlan",
     "DataType",
@@ -30,7 +39,11 @@ __all__ = [
     "NormalizedRequest",
     "OperationalLimits",
     "PlanReady",
+    "PlanningOutcome",
     "PlanningResult",
+    "PlanningSessionSnapshot",
+    "PlanningSessionStatus",
+    "PlanningTerminated",
     "SearchStrategy",
     "SourceType",
     "TemporalScope",

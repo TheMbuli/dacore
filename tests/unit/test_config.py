@@ -14,6 +14,7 @@ def test_settings_use_safe_defaults() -> None:
     assert settings.log_level == "INFO"
     assert settings.llm_provider == "ollama"
     assert settings.llm_timeout_seconds > 0
+    assert settings.planning_max_clarification_cycles > 0
 
 
 def test_settings_reject_invalid_log_level(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -34,3 +35,14 @@ def test_settings_validate_attempt_limit_and_hide_api_key(monkeypatch: pytest.Mo
     monkeypatch.setenv("AGENTIC_SCRAPER_LLM_API_KEY", "top-secret")
     settings = Settings(_env_file=None)
     assert "top-secret" not in repr(settings)
+
+
+def test_settings_bound_clarification_cycles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Human-in-the-loop cycles should have a small positive configured bound."""
+    monkeypatch.setenv("AGENTIC_SCRAPER_PLANNING_MAX_CLARIFICATION_CYCLES", "0")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+    monkeypatch.setenv("AGENTIC_SCRAPER_PLANNING_MAX_CLARIFICATION_CYCLES", "11")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

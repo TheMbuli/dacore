@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     llm_timeout_seconds: Annotated[float, Field(gt=0)] = 60.0
     llm_max_validation_attempts: Annotated[int, Field(ge=1, le=5)] = 2
+    planning_max_clarification_cycles: Annotated[int, Field(ge=1, le=10)] = 3
 
 
 @lru_cache(maxsize=1)

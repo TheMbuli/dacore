@@ -1,7 +1,10 @@
 """Integration tests for the minimal LangGraph workflow."""
 
+from __future__ import annotations
+
 import json
-from collections.abc import Mapping
+from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import pytest
 
@@ -9,13 +12,23 @@ from agentic_scraper.__main__ import main
 from agentic_scraper.agents.planning import PlanningAgent
 from agentic_scraper.interfaces.structured_output import ModelUnavailableError
 from agentic_scraper.models.planning import (
+    ClarificationExchange,
     ClarificationRequired,
     PlanningResult,
     PlanReady,
 )
 from agentic_scraper.models.requests import DatasetRequest
-from agentic_scraper.workflows.planning import build_planning_graph, run_planning_workflow
+from agentic_scraper.workflows.planning import (
+    build_planning_graph,
+    initial_planning_state,
+    run_planning_workflow,
+)
 from agentic_scraper.workflows.request_normalization import normalize_dataset_request
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from langchain_core.runnables import RunnableConfig
 
 
 class StaticModel:
@@ -47,8 +60,13 @@ class ResultAgent(PlanningAgent):
         """Store the planning result fixture."""
         self._result = result
 
-    def plan(self, request: DatasetRequest) -> PlanningResult:
+    def plan(
+        self,
+        request: DatasetRequest,
+        clarification_history: tuple[ClarificationExchange, ...] = (),
+    ) -> PlanningResult:
         """Return the fixture with the CLI-generated request identifier."""
+        del clarification_history
         if isinstance(self._result, PlanReady):
             plan = self._result.plan.model_copy(update={"request_id": request.request_id})
             return self._result.model_copy(update={"plan": plan})
@@ -64,9 +82,13 @@ class FailingAgent(PlanningAgent):
     def __init__(self) -> None:
         """Create an agent without a model because every call fails."""
 
-    def plan(self, request: DatasetRequest) -> PlanningResult:
+    def plan(
+        self,
+        request: DatasetRequest,
+        clarification_history: tuple[ClarificationExchange, ...] = (),
+    ) -> PlanningResult:
         """Raise a provider availability failure."""
-        del request
+        del request, clarification_history
         msg = "offline"
         raise ModelUnavailableError(msg)
 
@@ -88,15 +110,14 @@ def test_planning_workflow_routes_plan_ready(
     """A complete result should traverse normalization and the plan-ready route."""
     model = StaticModel(plan_ready)
     agent = PlanningAgent(model, max_validation_attempts=1)
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid4())}}
 
-    final_state = build_planning_graph(agent).invoke(
-        {
-            "request": dataset_request,
-            "normalized_prompt": dataset_request.prompt,
-            "planning_result": None,
-            "route": None,
-        }
+    output = build_planning_graph(agent).invoke(
+        initial_planning_state(dataset_request, max_clarification_cycles=3),
+        config,
+        version="v2",
     )
+    final_state = output.value
 
     assert final_state["route"] == "plan_ready"
     assert "Find public transport data for Lubumbashi." in model.user_prompt

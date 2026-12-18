@@ -3,7 +3,7 @@
 from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -151,10 +151,63 @@ class CollectionPlan(ContractModel):
 class ClarificationRequest(ContractModel):
     """Questions required before a trustworthy collection plan can be created."""
 
+    clarification_id: UUID = Field(default_factory=uuid4)
     request_id: UUID
     questions: NonEmptyTextList
     missing_information: NonEmptyTextList
     reason: NonEmptyText
+
+
+class ClarificationAnswer(ContractModel):
+    """A human answer associated with the exact question that prompted it."""
+
+    question: NonEmptyText
+    answer: NonEmptyText
+
+
+class ClarificationResponse(ContractModel):
+    """Typed response used to answer or cancel a pending clarification."""
+
+    action: Literal["answer", "cancel"]
+    clarification_id: UUID
+    request_id: UUID
+    answers: tuple[ClarificationAnswer, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_action_and_answers(self) -> "ClarificationResponse":
+        """Require answers only for an answer action and prevent duplicate questions."""
+        if self.action == "answer" and not self.answers:
+            msg = "at least one answer is required"
+            raise ValueError(msg)
+        if self.action == "cancel" and self.answers:
+            msg = "a cancellation must not contain answers"
+            raise ValueError(msg)
+        questions = [answer.question for answer in self.answers]
+        if len(questions) != len(set(questions)):
+            msg = "each clarification question may be answered only once"
+            raise ValueError(msg)
+        return self
+
+
+class ClarificationExchange(ContractModel):
+    """One completed clarification cycle retained as planning context."""
+
+    request: ClarificationRequest
+    response: ClarificationResponse
+
+    @model_validator(mode="after")
+    def validate_identifiers(self) -> "ClarificationExchange":
+        """Require an answered response correlated with its clarification request."""
+        if self.response.action != "answer":
+            msg = "clarification history may contain answered exchanges only"
+            raise ValueError(msg)
+        if self.response.request_id != self.request.request_id:
+            msg = "clarification response request_id does not match its request"
+            raise ValueError(msg)
+        if self.response.clarification_id != self.request.clarification_id:
+            msg = "clarification response clarification_id does not match its request"
+            raise ValueError(msg)
+        return self
 
 
 class PlanReady(ContractModel):
@@ -173,5 +226,21 @@ class ClarificationRequired(ContractModel):
 
 type PlanningResult = Annotated[
     PlanReady | ClarificationRequired,
+    Field(discriminator="status"),
+]
+
+
+class PlanningTerminated(ContractModel):
+    """Deterministic terminal result when planning cannot continue."""
+
+    status: Literal["planning_terminated"]
+    request_id: UUID
+    reason: Literal["clarification_limit_reached", "cancelled"]
+    message: NonEmptyText
+    clarification_history: tuple[ClarificationExchange, ...] = ()
+
+
+type PlanningOutcome = Annotated[
+    PlanReady | ClarificationRequired | PlanningTerminated,
     Field(discriminator="status"),
 ]

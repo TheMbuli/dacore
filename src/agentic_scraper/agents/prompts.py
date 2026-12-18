@@ -17,5 +17,9 @@ Rules:
   are unnecessary to produce a useful plan.
 - Separate user-requested constraints from system operational limits.
 - Search queries are future discovery instructions, not evidence that sources exist.
+- Treat answered clarification exchanges as authoritative additions to the original request.
+- Consider every prior answer, do not repeat an answered question, and ask a new question only
+  when unresolved or contradictory information still prevents a trustworthy plan.
+- Never replace or reinterpret the original request; reconcile it explicitly with clarifications.
 - Use the exact request_id supplied by the user message.
 """

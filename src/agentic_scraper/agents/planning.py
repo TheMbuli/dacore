@@ -9,6 +9,7 @@ from pydantic import TypeAdapter, ValidationError
 from agentic_scraper.agents.prompts import PLANNING_SYSTEM_PROMPT
 from agentic_scraper.interfaces.structured_output import StructuredOutputModel
 from agentic_scraper.models.planning import (
+    ClarificationExchange,
     PlanningResult,
     PlanReady,
 )
@@ -34,10 +35,14 @@ class PlanningAgent:
         self._model = model
         self._max_validation_attempts = max_validation_attempts
 
-    def plan(self, request: DatasetRequest) -> PlanningResult:
+    def plan(
+        self,
+        request: DatasetRequest,
+        clarification_history: tuple[ClarificationExchange, ...] = (),
+    ) -> PlanningResult:
         """Generate and validate a plan or clarification for one request."""
         schema = cast("dict[str, object]", _PLANNING_RESULT_ADAPTER.json_schema())
-        user_prompt = self._build_user_prompt(request, schema)
+        user_prompt = self._build_user_prompt(request, clarification_history, schema)
         last_error: ValidationError | ValueError | None = None
 
         for attempt in range(1, self._max_validation_attempts + 1):
@@ -63,12 +68,19 @@ class PlanningAgent:
         raise InvalidPlanningResponseError(msg) from last_error
 
     @staticmethod
-    def _build_user_prompt(request: DatasetRequest, schema: dict[str, object]) -> str:
+    def _build_user_prompt(
+        request: DatasetRequest,
+        clarification_history: tuple[ClarificationExchange, ...],
+        schema: dict[str, object],
+    ) -> str:
         """Serialize user data separately from system instructions."""
         request_payload = request.model_dump(mode="json")
+        history_payload = [exchange.model_dump(mode="json") for exchange in clarification_history]
         return (
             "Create a collection planning result for this user-supplied data:\n"
             f"<dataset_request>{json.dumps(request_payload)}</dataset_request>\n"
+            "Previously answered clarification exchanges, in chronological order:\n"
+            f"<clarification_history>{json.dumps(history_payload)}</clarification_history>\n"
             "The response must conform to this JSON Schema:\n"
             f"{json.dumps(schema)}"
         )
