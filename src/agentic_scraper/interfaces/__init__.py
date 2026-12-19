@@ -1,5 +1,15 @@
 """Ports implemented by external service adapters."""
 
+from agentic_scraper.interfaces.search import (
+    SearchAuthenticationError,
+    SearchProvider,
+    SearchProviderError,
+    SearchRateLimitError,
+    SearchResponseError,
+    SearchTimeoutError,
+    SearchUnavailableError,
+    UnsupportedSearchQueryError,
+)
 from agentic_scraper.interfaces.structured_output import (
     ModelProviderError,
     ModelResponseError,
@@ -13,5 +23,13 @@ __all__ = [
     "ModelResponseError",
     "ModelTimeoutError",
     "ModelUnavailableError",
+    "SearchAuthenticationError",
+    "SearchProvider",
+    "SearchProviderError",
+    "SearchRateLimitError",
+    "SearchResponseError",
+    "SearchTimeoutError",
+    "SearchUnavailableError",
     "StructuredOutputModel",
+    "UnsupportedSearchQueryError",
 ]

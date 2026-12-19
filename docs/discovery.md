@@ -149,6 +149,10 @@ The future Scraping Engine can iterate over `discovery.sources`, use `source_typ
 selection, and trace each target back to its query and provider result without importing provider
 models.
 
+Future search integrations must implement the provider-neutral
+[Search provider port](search-providers.md). This keeps discovery logic independent from provider
+SDKs and gives successful empty searches semantics distinct from technical failures.
+
 ## Network security boundary
 
 `HttpUrl` performs syntax and scheme validation only. It is **not an SSRF defense** and does not
