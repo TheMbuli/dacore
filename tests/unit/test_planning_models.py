@@ -1,6 +1,7 @@
 """Tests for provider-independent planning contracts."""
 
 from datetime import date
+from typing import cast
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -34,7 +35,7 @@ def test_plan_round_trips_through_json_and_exposes_discriminator_schema(
     plan_ready: PlanReady,
 ) -> None:
     """A complete nested plan should serialize, deserialize, and publish JSON Schema."""
-    adapter: TypeAdapter[PlanningResult] = TypeAdapter(PlanningResult)  # type: ignore[arg-type]
+    adapter: TypeAdapter[PlanningResult] = TypeAdapter(cast("type[PlanningResult]", PlanningResult))
 
     restored = adapter.validate_json(adapter.dump_json(plan_ready))
     schema = adapter.json_schema()
@@ -64,6 +65,8 @@ def test_collection_constraints_keep_user_and_operational_limits_separate() -> N
             "target_records": 25,
             "inclusion_criteria": (),
             "exclusion_criteria": (),
+            "required_domains": (),
+            "excluded_domains": (),
         },
         "operational": {"max_sources": None, "max_pages": 50},
     }
@@ -114,6 +117,28 @@ def test_search_strategy_rejects_empty_queries() -> None:
         SearchStrategy(queries=())
     with pytest.raises(ValidationError):
         SearchStrategy(queries=("   ",))
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"required_domains": ("example.org", "example.org")}, "required_domains"),
+        ({"excluded_domains": ("example.org", "example.org")}, "excluded_domains"),
+        (
+            {
+                "required_domains": ("example.org",),
+                "excluded_domains": ("example.org",),
+            },
+            "both required and excluded",
+        ),
+    ],
+)
+def test_user_constraints_reject_invalid_domain_rules(
+    kwargs: dict[str, object], message: str
+) -> None:
+    """Required and excluded domains should be unique and non-contradictory."""
+    with pytest.raises(ValidationError, match=message):
+        UserCollectionConstraints.model_validate(kwargs)
 
 
 def test_field_definition_rejects_unsupported_type_and_invalid_name() -> None:

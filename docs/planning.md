@@ -25,6 +25,8 @@ ambiguous entity, geographic, temporal, or output requirements require clarifica
 - `SearchStrategy` requires non-empty future discovery queries and can describe source,
   geographic, temporal, domain, and language preferences.
 - `CollectionConstraints` separates user requirements from system operational limits.
+- `UserCollectionConstraints.required_domains` and `excluded_domains` represent only explicit,
+  machine-enforceable domain rules. They remain distinct from discovery preferences.
 - `CollectionPlan` combines objective, schema, search strategy, constraints, assumptions, and
   quality requirements.
 - `ClarificationAnswer` associates an answer with its exact question.

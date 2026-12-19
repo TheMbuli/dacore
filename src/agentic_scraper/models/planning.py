@@ -9,6 +9,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from agentic_scraper.models.common import (
     ContractModel,
+    DomainName,
     NonEmptyText,
     NonEmptyTextList,
     PositiveInt,
@@ -117,6 +118,26 @@ class UserCollectionConstraints(ContractModel):
     target_records: PositiveInt | None = None
     inclusion_criteria: tuple[NonEmptyText, ...] = ()
     exclusion_criteria: tuple[NonEmptyText, ...] = ()
+    required_domains: tuple[DomainName, ...] = ()
+    excluded_domains: tuple[DomainName, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_domain_constraints(self) -> "UserCollectionConstraints":
+        """Require unique, non-contradictory mandatory domain constraints."""
+        required = set(self.required_domains)
+        excluded = set(self.excluded_domains)
+        if len(required) != len(self.required_domains):
+            msg = "required_domains must not contain duplicates"
+            raise ValueError(msg)
+        if len(excluded) != len(self.excluded_domains):
+            msg = "excluded_domains must not contain duplicates"
+            raise ValueError(msg)
+        overlap = required.intersection(excluded)
+        if overlap:
+            domains = ", ".join(sorted(overlap))
+            msg = f"domains cannot be both required and excluded: {domains}"
+            raise ValueError(msg)
+        return self
 
 
 class OperationalLimits(ContractModel):

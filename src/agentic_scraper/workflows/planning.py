@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
 from uuid import uuid4
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 PlanningRoute = Literal["plan_ready", "clarification_required", "planning_terminated"]
 _PLANNING_RESULT_ADAPTER: TypeAdapter[PlanningResult] = TypeAdapter(
-    PlanningResult  # type: ignore[arg-type]  # Pydantic supports annotated discriminated unions.
+    cast("type[PlanningResult]", PlanningResult)
 )
 _CLARIFICATION_RESPONSE_ADAPTER = TypeAdapter(ClarificationResponse)
 _END_NODE: Literal["__end__"] = "__end__"

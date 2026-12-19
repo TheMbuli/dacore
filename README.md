@@ -10,6 +10,7 @@ websites through the CLI; the Brave Search adapter is available for future disco
 - Plan and orchestrate future data-discovery and extraction workflows.
 - Keep domain contracts independent from external service adapters.
 - Validate, clean, trace, and eventually export collected data.
+- Normalize, filter, and deduplicate search results before source evaluation.
 - Remain reproducible, testable offline, secure by default, and straightforward to extend.
 
 ## Technology
@@ -110,6 +111,7 @@ src/agentic_scraper/
 ├── infrastructure/ # Ollama and Brave Search HTTP adapters
 ├── interfaces/     # Provider-neutral model and search ports
 ├── models/         # Immutable validated input/output contracts
+├── services/       # Deterministic source processing
 ├── workflows/      # LangGraph state, deterministic nodes, and routing
 └── __main__.py     # Thin terminal adapter and composition root
 tests/
@@ -142,7 +144,8 @@ See [Planning Agent design](docs/planning.md) for the complete lifecycle and err
 provider-independent contracts for the next phase are documented in
 [Source discovery contracts](docs/discovery.md). Brave Search implements the
 [Search provider port](docs/search-providers.md), but no Discovery Agent or scraping behavior is
-implemented yet.
+implemented yet. The deterministic [Source processing service](docs/source-processing.md) prepares
+search results for the future Source Evaluator.
 
 Configuration is immutable and loaded through `get_settings()`. Tests may instantiate `Settings`
 directly. Logging uses the standard library and intentionally does not serialize configuration.

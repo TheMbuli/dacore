@@ -33,6 +33,15 @@ from agentic_scraper.models.planning import (
 )
 from agentic_scraper.models.requests import DatasetRequest, NormalizedRequest
 from agentic_scraper.models.sessions import PlanningSessionSnapshot, PlanningSessionStatus
+from agentic_scraper.models.source_processing import (
+    RejectedSource,
+    SourceCandidate,
+    SourceProcessingResult,
+    SourceProvenance,
+    SourceRejectionReason,
+    SourceTypeClassification,
+    SourceTypeStatus,
+)
 
 __all__ = [
     "ClarificationAnswer",
@@ -58,12 +67,19 @@ __all__ = [
     "PlanningSessionSnapshot",
     "PlanningSessionStatus",
     "PlanningTerminated",
+    "RejectedSource",
     "SearchQuery",
     "SearchResult",
     "SearchStrategy",
     "SourceAssessment",
+    "SourceCandidate",
     "SourcePriority",
+    "SourceProcessingResult",
+    "SourceProvenance",
+    "SourceRejectionReason",
     "SourceType",
+    "SourceTypeClassification",
+    "SourceTypeStatus",
     "TemporalScope",
     "UserCollectionConstraints",
 ]

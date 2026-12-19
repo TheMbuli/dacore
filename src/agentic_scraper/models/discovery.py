@@ -4,27 +4,16 @@ from enum import StrEnum
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from pydantic import AwareDatetime, Field, HttpUrl, StringConstraints, model_validator
+from pydantic import AwareDatetime, Field, HttpUrl, model_validator
 
 from agentic_scraper.models.common import (
     ContractModel,
+    DomainName,
     LanguageCode,
     NonEmptyText,
     PositiveInt,
 )
 
-DomainName = Annotated[
-    str,
-    StringConstraints(
-        strip_whitespace=True,
-        to_lower=True,
-        max_length=253,
-        pattern=(
-            r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
-            r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-        ),
-    ),
-]
 Score = Annotated[float, Field(ge=0.0, le=100.0, allow_inf_nan=False)]
 
 

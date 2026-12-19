@@ -16,7 +16,7 @@ from agentic_scraper.models.planning import (
 from agentic_scraper.models.requests import DatasetRequest
 
 _PLANNING_RESULT_ADAPTER: TypeAdapter[PlanningResult] = TypeAdapter(
-    PlanningResult  # type: ignore[arg-type]  # Pydantic supports annotated discriminated unions.
+    cast("type[PlanningResult]", PlanningResult)
 )
 
 

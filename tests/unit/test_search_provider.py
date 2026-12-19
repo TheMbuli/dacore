@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
-from tests.fakes import FakeSearchProvider
 
 from agentic_scraper.interfaces.search import (
     SearchAuthenticationError,
@@ -18,6 +17,7 @@ from agentic_scraper.interfaces.search import (
     UnsupportedSearchQueryError,
 )
 from agentic_scraper.models.discovery import SearchQuery, SearchResult
+from tests.fakes import FakeSearchProvider
 
 QUERY_ID = UUID("12345678-1234-5678-1234-567812345678")
 OTHER_QUERY_ID = UUID("22345678-1234-5678-1234-567812345678")

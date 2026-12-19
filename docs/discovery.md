@@ -29,9 +29,14 @@ CollectionPlan.search_strategy
           |
           v
    SearchQuery (query_id) <----- SearchResult (query_id, result_id)
-          ^                              ^
-          |                              |
-          +------ DiscoveredSource ------+
+                                         |
+                                         v
+                                 SourceProcessor
+                                         |
+                                         v
+                                 SourceCandidate
+                                         |
+          +------ DiscoveredSource <-----+
                   (discovery_queries,
                    search_result_ids)
                             |
@@ -152,6 +157,8 @@ models.
 Future search integrations must implement the provider-neutral
 [Search provider port](search-providers.md). This keeps discovery logic independent from provider
 SDKs and gives successful empty searches semantics distinct from technical failures.
+Before evaluation, [Source processing](source-processing.md) validates, normalizes, filters, and
+deduplicates provider results while retaining every admissible provenance occurrence.
 
 ## Network security boundary
 
