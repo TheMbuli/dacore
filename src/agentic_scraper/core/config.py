@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     llm_timeout_seconds: Annotated[float, Field(gt=0)] = 60.0
     llm_max_validation_attempts: Annotated[int, Field(ge=1, le=5)] = 2
     planning_max_clarification_cycles: Annotated[int, Field(ge=1, le=10)] = 3
+    brave_search_api_key: SecretStr | None = None
+    brave_search_timeout_seconds: Annotated[float, Field(gt=0)] = 10.0
+    brave_search_max_retries: Annotated[int, Field(ge=0, le=5)] = 2
 
 
 @lru_cache(maxsize=1)

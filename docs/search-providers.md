@@ -86,4 +86,94 @@ A new provider adapter should:
 7. Add deterministic adapter tests with a mock transport; standard tests must never contact the
    real service.
 
-No concrete search adapter is implemented in the current phase.
+## Brave Search adapter
+
+`BraveSearchProvider` is the first concrete adapter. It calls the fixed HTTPS Web Search endpoint
+and never visits URLs returned in search results. Create a key in the
+[Brave Search API dashboard](https://api-dashboard.search.brave.com/), grant it access only to Web
+Search, and store it in the local environment:
+
+```dotenv
+AGENTIC_SCRAPER_BRAVE_SEARCH_API_KEY=replace-with-a-local-secret
+AGENTIC_SCRAPER_BRAVE_SEARCH_TIMEOUT_SECONDS=10
+AGENTIC_SCRAPER_BRAVE_SEARCH_MAX_RETRIES=2
+```
+
+Do not commit `.env`, print the key, or pass it through workflow state. The key is represented by
+`SecretStr` in `Settings` and sent only in `X-Subscription-Token` to Brave's fixed endpoint.
+
+The adapter can be composed explicitly until a future Discovery Agent owns this dependency:
+
+```python
+import asyncio
+
+from agentic_scraper.core.config import get_settings
+from agentic_scraper.infrastructure.brave_search import BraveSearchProvider
+from agentic_scraper.models.discovery import SearchQuery
+
+
+async def main() -> None:
+    settings = get_settings()
+    api_key = settings.brave_search_api_key
+    if api_key is None:
+        raise RuntimeError("Brave Search is not configured")
+
+    async with BraveSearchProvider(
+        api_key=api_key.get_secret_value(),
+        timeout_seconds=settings.brave_search_timeout_seconds,
+        max_retries=settings.brave_search_max_retries,
+    ) as provider:
+        results = await provider.search(
+            SearchQuery(query="African open data portals", language="en", max_results=10)
+        )
+        print(len(results))
+
+
+asyncio.run(main())
+```
+
+### Request mapping and limitations
+
+| `SearchQuery` value | Brave representation |
+| --- | --- |
+| `query` | `q`, with validated exclusion operators appended |
+| `max_results` | `count`, limited to 1–20 |
+| `language` | Primary two-letter subtag as `search_lang` |
+| no geographic constraint | Explicit `country=ALL` to avoid Brave's US default |
+| `excluded_domains` | `NOT site:<domain>` search operators |
+| `geographic_scope` | Rejected because free text cannot safely become an ISO country |
+| `preferred_domains` | Rejected because Brave's standard filter changes preference into restriction |
+
+The adapter requests only `web` results and disables text decorations. Brave's domain operators
+are experimental, so their behavior may evolve. A query is rejected before HTTP when it exceeds
+Brave's 600-character or 75-word limit, requests more than 20 results, or contains a constraint
+that cannot be represented faithfully.
+
+Successful responses are validated atomically. `title`, `url`, `description`, and timezone-aware
+`page_age` values map to the corresponding `SearchResult` fields; rank is assigned from response
+order, provider is `brave`, and retrieval time is recorded locally. Missing optional metadata
+remains `None`. Brave sometimes returns `page_age` without timezone information; those values are
+logged as unrepresentable and omitted rather than assigned a fictional timezone. A malformed
+required field rejects the complete response with `SearchResponseError`; results are never silently
+discarded.
+
+### Errors, retries, and lifecycle
+
+Authentication and access failures, query validation, rate or quota limits, timeouts, connection
+failures, server failures, malformed JSON, invalid content types, oversized responses, and schema
+failures map to the common search exceptions. Responses, queries, and API keys are not logged.
+
+Retries are limited to timeouts, connection failures, HTTP 5xx, and Brave's temporary
+`RATE_LIMITED` code. `QUOTA_LIMITED`, authentication failures, and invalid requests are never
+retried. Rate retries use `X-RateLimit-Reset`; all waits use bounded exponential backoff, and every
+attempt is an additional API call. One adapter instance serializes its outgoing requests to avoid
+concurrent bursts. An injected `httpx.AsyncClient` remains caller-owned. Otherwise, use the adapter
+as an async context manager or call `aclose()`.
+
+All standard tests use `httpx.MockTransport`:
+
+```bash
+uv run pytest tests/unit/test_brave_search.py tests/integration/test_brave_search_provider.py
+```
+
+No real Brave API call is part of the standard test suite.

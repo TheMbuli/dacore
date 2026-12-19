@@ -3,7 +3,7 @@
 Agentic Scraper is the Python engine for turning natural-language requests into traceable
 datasets. Its first business capability is a Planning Agent that converts a request into either a
 validated collection plan or an explicit clarification request. It does not yet search or scrape
-websites.
+websites through the CLI; the Brave Search adapter is available for future discovery composition.
 
 ## Goals
 
@@ -17,8 +17,8 @@ websites.
 Python 3.12, uv, LangGraph, Pydantic, Pydantic Settings, HTTPX, Ruff, Mypy, Pytest,
 Coverage.py, pre-commit, and GitHub Actions.
 
-HTTPX implements the Ollama HTTP adapter. Pydantic JSON Schema constrains model output and the
-application validates every response before it can enter workflow state.
+HTTPX implements the Ollama and Brave Search HTTP adapters. Pydantic JSON Schema constrains model
+output, and Pydantic validates external responses before they can enter application state.
 
 ## Installation
 
@@ -63,7 +63,7 @@ uv run agentic-scraper \
 ```
 
 Enter `/cancel` at any question to terminate explicitly. Ollama runs locally by default; standard
-tests never contact it.
+tests never contact Ollama, Brave Search, or another external service.
 
 ## Configuration
 
@@ -76,6 +76,9 @@ tests never contact it.
 | `AGENTIC_SCRAPER_LLM_MAX_VALIDATION_ATTEMPTS` | Total structured-output attempts, from 1 to 5 | `2` |
 | `AGENTIC_SCRAPER_PLANNING_MAX_CLARIFICATION_CYCLES` | Human clarification cycles, from 1 to 10 | `3` |
 | `AGENTIC_SCRAPER_LLM_API_KEY` | Optional authenticated-endpoint secret | unset |
+| `AGENTIC_SCRAPER_BRAVE_SEARCH_API_KEY` | Optional Brave Search subscription token | unset |
+| `AGENTIC_SCRAPER_BRAVE_SEARCH_TIMEOUT_SECONDS` | Per-request Brave timeout | `10` |
+| `AGENTIC_SCRAPER_BRAVE_SEARCH_MAX_RETRIES` | Additional transient Brave attempts, from 0 to 5 | `2` |
 
 Secrets are represented with `SecretStr`, excluded from logs, and must remain outside version
 control.
@@ -104,8 +107,8 @@ uv run ruff check --fix .
 src/agentic_scraper/
 ├── agents/         # Planning behavior and version-controlled prompts
 ├── core/           # Typed configuration and cross-cutting logging
-├── infrastructure/ # Ollama HTTP adapter
-├── interfaces/     # Provider-neutral structured-output port
+├── infrastructure/ # Ollama and Brave Search HTTP adapters
+├── interfaces/     # Provider-neutral model and search ports
 ├── models/         # Immutable validated input/output contracts
 ├── workflows/      # LangGraph state, deterministic nodes, and routing
 └── __main__.py     # Thin terminal adapter and composition root
@@ -137,8 +140,9 @@ session. `request_id` and `clarification_id` prevent cross-session and stale res
 exist only for the lifetime of the current process; restarting the CLI loses suspended sessions.
 See [Planning Agent design](docs/planning.md) for the complete lifecycle and error policy. The
 provider-independent contracts for the next phase are documented in
-[Source discovery contracts](docs/discovery.md). Future search adapters will implement the
-[Search provider port](docs/search-providers.md); no discovery network behavior is implemented yet.
+[Source discovery contracts](docs/discovery.md). Brave Search implements the
+[Search provider port](docs/search-providers.md), but no Discovery Agent or scraping behavior is
+implemented yet.
 
 Configuration is immutable and loaded through `get_settings()`. Tests may instantiate `Settings`
 directly. Logging uses the standard library and intentionally does not serialize configuration.

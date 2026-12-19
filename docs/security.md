@@ -10,7 +10,7 @@ correlation checks. Do not log prompts, raw model responses, authorization heade
 Only configure an authenticated and trusted Ollama endpoint; TLS is required when traffic leaves a
 trusted local network.
 
-Before network access is implemented, the project must add and test:
+Every network integration must add and test the controls relevant to its trust boundary:
 
 - URL parsing and canonicalization with an explicit HTTP/HTTPS scheme allowlist.
 - DNS and redirect validation that blocks loopback, link-local, private, metadata, and other
@@ -32,3 +32,9 @@ Secrets must be provided through the environment or an approved secret manager. 
 committed, printed, included in exceptions, or serialized into workflow state. The `.env` file,
 logs, and local datasets are ignored by Git as a defense in depth, not as a substitute for secret
 scanning and careful review.
+
+`BraveSearchProvider` sends its subscription token only to a fixed HTTPS Brave endpoint, does not
+follow redirects, validates JSON and normalized contracts, bounds response size and time, and uses
+bounded retries. Search-result URLs are untrusted data and are never fetched by the adapter. DNS,
+redirect, restricted-network, content-type, and parser protections for those discovered URLs remain
+the responsibility of the future Scraping Engine.

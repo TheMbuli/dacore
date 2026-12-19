@@ -15,6 +15,9 @@ def test_settings_use_safe_defaults() -> None:
     assert settings.llm_provider == "ollama"
     assert settings.llm_timeout_seconds > 0
     assert settings.planning_max_clarification_cycles > 0
+    assert settings.brave_search_api_key is None
+    assert settings.brave_search_timeout_seconds > 0
+    assert settings.brave_search_max_retries >= 0
 
 
 def test_settings_reject_invalid_log_level(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -44,5 +47,28 @@ def test_settings_bound_clarification_cycles(monkeypatch: pytest.MonkeyPatch) ->
         Settings(_env_file=None)
 
     monkeypatch.setenv("AGENTIC_SCRAPER_PLANNING_MAX_CLARIFICATION_CYCLES", "11")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_settings_validate_and_hide_brave_search_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Brave Search limits should be bounded and its API key must remain masked."""
+    monkeypatch.setenv("AGENTIC_SCRAPER_BRAVE_SEARCH_API_KEY", "brave-secret")
+    monkeypatch.setenv("AGENTIC_SCRAPER_BRAVE_SEARCH_TIMEOUT_SECONDS", "5")
+    monkeypatch.setenv("AGENTIC_SCRAPER_BRAVE_SEARCH_MAX_RETRIES", "3")
+    settings = Settings(_env_file=None)
+
+    assert settings.brave_search_api_key is not None
+    assert settings.brave_search_api_key.get_secret_value() == "brave-secret"
+    assert "brave-secret" not in repr(settings)
+
+    monkeypatch.setenv("AGENTIC_SCRAPER_BRAVE_SEARCH_MAX_RETRIES", "6")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+    monkeypatch.setenv("AGENTIC_SCRAPER_BRAVE_SEARCH_MAX_RETRIES", "0")
+    monkeypatch.setenv("AGENTIC_SCRAPER_BRAVE_SEARCH_TIMEOUT_SECONDS", "0")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
