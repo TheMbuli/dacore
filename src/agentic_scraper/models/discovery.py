@@ -99,14 +99,33 @@ class SearchResult(ContractModel):
 
 
 class SourceAssessment(ContractModel):
-    """Evaluated source quality using independent scores from 0 to 100."""
+    """Preliminary source quality using available independent scores from 0 to 100."""
 
-    relevance_score: Score
-    authority_score: Score
-    freshness_score: Score
+    relevance_score: Score | None = None
+    authority_score: Score | None = None
+    freshness_score: Score | None = None
+    coverage_score: Score | None = None
+    exploitability_score: Score | None = None
     assessment_reason: NonEmptyText
     warnings: tuple[NonEmptyText, ...] = ()
     assessed_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def require_available_score(self) -> "SourceAssessment":
+        """Distinguish an assessment with evidence from a wholly unassessed source."""
+        if all(
+            score is None
+            for score in (
+                self.relevance_score,
+                self.authority_score,
+                self.freshness_score,
+                self.coverage_score,
+                self.exploitability_score,
+            )
+        ):
+            msg = "a source assessment requires at least one available criterion score"
+            raise ValueError(msg)
+        return self
 
 
 class DiscoveredSource(ContractModel):

@@ -1,5 +1,7 @@
 """Deterministic test doubles for external service ports."""
 
+from collections.abc import Mapping
+
 from agentic_scraper.interfaces.search import SearchProviderError, SearchResponseError
 from agentic_scraper.models.discovery import SearchQuery, SearchResult
 
@@ -38,3 +40,30 @@ class FakeSearchProvider:
             msg = "fake result query_id does not match the received query"
             raise SearchResponseError(msg)
         return self._results
+
+
+class FakeStructuredOutputModel:
+    """Return configured model outcomes and retain sanitized request arguments for assertions."""
+
+    def __init__(self, outcomes: tuple[str | Exception, ...]) -> None:
+        """Configure one raw JSON response or provider exception per expected call."""
+        self._outcomes = outcomes
+        self.requests: list[tuple[str, str, Mapping[str, object]]] = []
+
+    def complete(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        json_schema: Mapping[str, object],
+    ) -> str:
+        """Record arguments and return the next configured outcome."""
+        call_index = len(self.requests)
+        self.requests.append((system_prompt, user_prompt, json_schema))
+        if call_index >= len(self._outcomes):
+            msg = "fake structured-output model received an unexpected call"
+            raise RuntimeError(msg)
+        outcome = self._outcomes[call_index]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome

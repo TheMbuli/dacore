@@ -145,7 +145,9 @@ provider-independent contracts for the next phase are documented in
 [Source discovery contracts](docs/discovery.md). Brave Search implements the
 [Search provider port](docs/search-providers.md), but no Discovery Agent or scraping behavior is
 implemented yet. The deterministic [Source processing service](docs/source-processing.md) prepares
-search results for the future Source Evaluator.
+search results, and the provider-independent [Source Evaluator](docs/source-evaluation.md) combines
+metadata rules with bounded semantic assessment to rank every retained candidate. These components
+are not yet composed into a Discovery Agent or exposed by the CLI.
 
 Configuration is immutable and loaded through `get_settings()`. Tests may instantiate `Settings`
 directly. Logging uses the standard library and intentionally does not serialize configuration.

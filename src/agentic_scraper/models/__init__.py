@@ -33,6 +33,17 @@ from agentic_scraper.models.planning import (
 )
 from agentic_scraper.models.requests import DatasetRequest, NormalizedRequest
 from agentic_scraper.models.sessions import PlanningSessionSnapshot, PlanningSessionStatus
+from agentic_scraper.models.source_evaluation import (
+    EvaluatedSource,
+    EvaluationCriterion,
+    EvaluationEvidence,
+    EvaluationPolicy,
+    EvaluationStatus,
+    EvaluationWeights,
+    EvidenceOrigin,
+    SemanticEvaluationStatus,
+    SourceEvaluationResult,
+)
 from agentic_scraper.models.source_processing import (
     RejectedSource,
     SourceCandidate,
@@ -58,6 +69,13 @@ __all__ = [
     "DiscoveryResult",
     "DiscoverySourceType",
     "DiscoveryStatus",
+    "EvaluatedSource",
+    "EvaluationCriterion",
+    "EvaluationEvidence",
+    "EvaluationPolicy",
+    "EvaluationStatus",
+    "EvaluationWeights",
+    "EvidenceOrigin",
     "FieldDefinition",
     "NormalizedRequest",
     "OperationalLimits",
@@ -71,8 +89,10 @@ __all__ = [
     "SearchQuery",
     "SearchResult",
     "SearchStrategy",
+    "SemanticEvaluationStatus",
     "SourceAssessment",
     "SourceCandidate",
+    "SourceEvaluationResult",
     "SourcePriority",
     "SourceProcessingResult",
     "SourceProvenance",

@@ -60,16 +60,21 @@ HTTPS URLs. Result ranks are positive. All discovery timestamps require a timezo
 retrieval, discovery, assessment, start, and completion times must be chronologically coherent
 where their relationship is known.
 
-Assessment scores use an inclusive **0 to 100 quality scale**:
+Assessment scores use an inclusive **0 to 100 priority-indicator scale**:
 
 - `relevance_score`: how well the source addresses the collection objective and schema;
 - `authority_score`: strength and accountability of the source's publisher or origin;
 - `freshness_score`: suitability of the source's recency for the plan's temporal needs.
+- `coverage_score`: apparent ability to provide multiple records or expected fields;
+- `exploitability_score`: apparent operational usefulness of the preliminary source format.
 
-These values are ordinal quality signals, not probabilities of truth. A score of zero means the
-dimension was evaluated and rated at the bottom of the scale. `assessment=None` means the source
-has not been evaluated. `assessment_reason` is mandatory for every performed assessment, and
-warnings preserve qualifications that scores cannot express.
+These values are ordinal priority signals, not probabilities of truth. A score of zero means the
+dimension was evaluated and rated at the bottom of the scale. A criterion set to `None` means the
+available metadata could not support that criterion; it is not treated as zero. At least one score
+is required in a `SourceAssessment`, while `assessment=None` means the source has not been assessed
+at all. `assessment_reason` is mandatory for every performed assessment, and warnings preserve
+qualifications that scores cannot express. See [Source evaluation](source-evaluation.md) for the
+preliminary hybrid assessment policy.
 
 Query, result, and source UUIDs must be unique within a `DiscoveryResult`. Every result must refer
 to an executed query. Every source provenance reference must resolve, and each referenced result's
