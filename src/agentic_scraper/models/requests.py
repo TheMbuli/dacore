@@ -5,11 +5,9 @@ from uuid import UUID, uuid4
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from agentic_scraper.models.common import LanguageCode
+
 NonEmptyQuery = Annotated[str, StringConstraints(min_length=1, max_length=10_000)]
-LanguageCode = Annotated[
-    str,
-    StringConstraints(pattern=r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$"),
-]
 
 
 class DatasetRequest(BaseModel):

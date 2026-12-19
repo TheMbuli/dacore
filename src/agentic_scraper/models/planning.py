@@ -5,17 +5,14 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
-NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-NonEmptyTextList = Annotated[tuple[NonEmptyText, ...], Field(min_length=1)]
-PositiveInt = Annotated[int, Field(gt=0)]
-
-
-class ContractModel(BaseModel):
-    """Shared strict and immutable behavior for planning contracts."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
+from agentic_scraper.models.common import (
+    ContractModel,
+    NonEmptyText,
+    NonEmptyTextList,
+    PositiveInt,
+)
 
 
 class DataType(StrEnum):

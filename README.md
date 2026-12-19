@@ -135,7 +135,9 @@ START -> normalize_request -> planning_agent -> validate_planning_result
 `PlanningSessionManager` assigns a unique `thread_id`, and `InMemorySaver` isolates checkpoints by
 session. `request_id` and `clarification_id` prevent cross-session and stale responses. Checkpoints
 exist only for the lifetime of the current process; restarting the CLI loses suspended sessions.
-See [Planning Agent design](docs/planning.md) for the complete lifecycle and error policy.
+See [Planning Agent design](docs/planning.md) for the complete lifecycle and error policy. The
+provider-independent contracts for the next phase are documented in
+[Source discovery contracts](docs/discovery.md); no discovery network behavior is implemented yet.
 
 Configuration is immutable and loaded through `get_settings()`. Tests may instantiate `Settings`
 directly. Logging uses the standard library and intentionally does not serialize configuration.

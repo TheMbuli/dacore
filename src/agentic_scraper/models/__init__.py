@@ -1,5 +1,15 @@
 """Validated application data contracts."""
 
+from agentic_scraper.models.discovery import (
+    DiscoveredSource,
+    DiscoveryResult,
+    DiscoverySourceType,
+    DiscoveryStatus,
+    SearchQuery,
+    SearchResult,
+    SourceAssessment,
+    SourcePriority,
+)
 from agentic_scraper.models.planning import (
     ClarificationAnswer,
     ClarificationExchange,
@@ -35,6 +45,10 @@ __all__ = [
     "DataType",
     "DatasetRequest",
     "DatasetSchema",
+    "DiscoveredSource",
+    "DiscoveryResult",
+    "DiscoverySourceType",
+    "DiscoveryStatus",
     "FieldDefinition",
     "NormalizedRequest",
     "OperationalLimits",
@@ -44,7 +58,11 @@ __all__ = [
     "PlanningSessionSnapshot",
     "PlanningSessionStatus",
     "PlanningTerminated",
+    "SearchQuery",
+    "SearchResult",
     "SearchStrategy",
+    "SourceAssessment",
+    "SourcePriority",
     "SourceType",
     "TemporalScope",
     "UserCollectionConstraints",
