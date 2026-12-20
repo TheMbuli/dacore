@@ -185,6 +185,9 @@ Search implements the [Search provider port](docs/search-providers.md). The dete
 [Source processing service](docs/source-processing.md) prepares results, and the provider-independent
 [Source Evaluator](docs/source-evaluation.md) combines metadata rules with bounded semantic
 assessment. Discovery composes these components but deliberately does not scrape or extract data.
+The provider-independent [Scraping data contracts](docs/scraping-contracts.md) define the next
+boundary from selected sources through retrieval results and stored document references; no
+Scraping Engine is implemented yet.
 
 Configuration is immutable and loaded through `get_settings()`. Tests may instantiate `Settings`
 directly. Logging uses the standard library and intentionally does not serialize configuration.
