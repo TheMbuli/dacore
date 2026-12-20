@@ -2,7 +2,7 @@
 
 ## Architectural role
 
-`SearchProvider` is the outbound port through which a future Discovery Agent will request web
+`SearchProvider` is the outbound port through which the Discovery Agent requests web
 searches. It keeps application logic independent from Brave Search, Tavily, Exa, or any other
 service. The boundary has three distinct parts:
 
@@ -56,7 +56,7 @@ authorization headers, or sensitive response bodies.
 
 ## Dependency injection and testing
 
-A future Discovery Agent should receive the port through its constructor rather than instantiate
+The Discovery Agent receives the port through its graph builder rather than instantiating
 an adapter:
 
 ```python
@@ -102,7 +102,7 @@ AGENTIC_SCRAPER_BRAVE_SEARCH_MAX_RETRIES=2
 Do not commit `.env`, print the key, or pass it through workflow state. The key is represented by
 `SecretStr` in `Settings` and sent only in `X-Subscription-Token` to Brave's fixed endpoint.
 
-The adapter can be composed explicitly until a future Discovery Agent owns this dependency:
+The adapter is composed explicitly at the CLI boundary:
 
 ```python
 import asyncio
@@ -141,7 +141,7 @@ asyncio.run(main())
 | `language` | Primary two-letter subtag as `search_lang` |
 | no geographic constraint | Explicit `country=ALL` to avoid Brave's US default |
 | `excluded_domains` | `NOT site:<domain>` search operators |
-| `geographic_scope` | Rejected because free text cannot safely become an ISO country |
+| `geographic_scope` | Added as quoted query data while `country=ALL`; no unsafe ISO-country guess |
 | `preferred_domains` | Rejected because Brave's standard filter changes preference into restriction |
 
 The adapter requests only `web` results and disables text decorations. Brave's domain operators

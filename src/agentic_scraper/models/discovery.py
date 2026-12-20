@@ -15,6 +15,7 @@ from agentic_scraper.models.common import (
 )
 
 Score = Annotated[float, Field(ge=0.0, le=100.0, allow_inf_nan=False)]
+NonNegativeInt = Annotated[int, Field(ge=0)]
 
 
 class DiscoverySourceType(StrEnum):
@@ -46,6 +47,110 @@ class DiscoveryStatus(StrEnum):
     FAILED = "failed"
 
 
+class DiscoveryStopReason(StrEnum):
+    """Deterministic reason why a discovery run terminated."""
+
+    OBJECTIVE_REACHED = "objective_reached"
+    BUDGET_EXHAUSTED = "budget_exhausted"
+    NO_PROGRESS = "no_progress"
+    NO_PENDING_QUERIES = "no_pending_queries"
+    CRITICAL_ERROR = "critical_error"
+
+
+class DiscoveryAction(StrEnum):
+    """Next transition selected by the discovery decision engine."""
+
+    CONTINUE = "continue"
+    REFORMULATE = "reformulate"
+    COMPLETE = "complete"
+    PARTIAL = "partial"
+    FAIL = "fail"
+
+
+class DiscoveryBudget(ContractModel):
+    """Hard operational limits for one bounded discovery run."""
+
+    max_iterations: Annotated[int, Field(ge=1, le=100)] = 5
+    max_queries: Annotated[int, Field(ge=1, le=1_000)] = 10
+    max_provider_calls: Annotated[int, Field(ge=1, le=1_000)] = 10
+    max_candidates: Annotated[int, Field(ge=1, le=10_000)] = 100
+    max_evaluations: Annotated[int, Field(ge=0, le=10_000)] = 100
+    max_reformulations: Annotated[int, Field(ge=0, le=100)] = 2
+    max_duration_seconds: Annotated[float, Field(gt=0, le=86_400)] = 300.0
+    max_stagnant_iterations: Annotated[int, Field(ge=1, le=100)] = 2
+    results_per_query: Annotated[int, Field(ge=1, le=20)] = 10
+    target_sources: Annotated[int, Field(ge=1, le=10_000)] = 10
+
+
+class DiscoveryStatistics(ContractModel):
+    """Exact logical resource consumption recorded by the orchestrator."""
+
+    iterations: NonNegativeInt = 0
+    queries_executed: NonNegativeInt = 0
+    provider_calls: NonNegativeInt = 0
+    search_results_received: NonNegativeInt = 0
+    candidates_processed: NonNegativeInt = 0
+    duplicates_merged: NonNegativeInt = 0
+    sources_evaluated: NonNegativeInt = 0
+    model_evaluation_calls: NonNegativeInt = 0
+    reformulations: NonNegativeInt = 0
+    stagnant_iterations: NonNegativeInt = 0
+
+
+class DiscoveryProgress(ContractModel):
+    """Measurable state used by deterministic discovery routing."""
+
+    unique_sources: NonNegativeInt
+    relevant_sources: NonNegativeInt
+    pending_queries: NonNegativeInt
+    coverage_gaps: tuple[NonEmptyText, ...] = ()
+    new_sources_in_iteration: NonNegativeInt = 0
+
+
+class DiscoveryDecision(ContractModel):
+    """Validated decision produced without delegating limits to a model."""
+
+    action: DiscoveryAction
+    reason: NonEmptyText
+    stop_reason: DiscoveryStopReason | None = None
+
+    @model_validator(mode="after")
+    def validate_terminal_reason(self) -> "DiscoveryDecision":
+        """Require stop reasons exactly for terminal decisions."""
+        terminal = self.action in {
+            DiscoveryAction.COMPLETE,
+            DiscoveryAction.PARTIAL,
+            DiscoveryAction.FAIL,
+        }
+        if terminal != (self.stop_reason is not None):
+            msg = "terminal discovery decisions require a stop reason"
+            raise ValueError(msg)
+        return self
+
+
+class ReformulatedQuery(ContractModel):
+    """One model-proposed query whose plan constraints remain system-controlled."""
+
+    query: NonEmptyText
+    language: LanguageCode | None = None
+    rationale: NonEmptyText
+
+
+class QueryReformulationResult(ContractModel):
+    """Bounded structured result returned by query reformulation."""
+
+    queries: Annotated[tuple[ReformulatedQuery, ...], Field(max_length=20)] = ()
+    identified_gaps: tuple[NonEmptyText, ...] = ()
+    summary: NonEmptyText
+
+
+class QueryOrigin(StrEnum):
+    """Origin of a managed logical search query."""
+
+    PLAN = "plan"
+    REFORMULATION = "reformulation"
+
+
 class SearchQuery(ContractModel):
     """Provider-neutral query submitted to a future search adapter."""
 
@@ -74,6 +179,15 @@ class SearchQuery(ContractModel):
             msg = f"domains cannot be both preferred and excluded: {domains}"
             raise ValueError(msg)
         return self
+
+
+class ManagedSearchQuery(ContractModel):
+    """A search query with immutable orchestration provenance."""
+
+    query: SearchQuery
+    origin: QueryOrigin
+    rationale: NonEmptyText
+    parent_query_ids: tuple[UUID, ...] = ()
 
 
 class SearchResult(ContractModel):
@@ -170,6 +284,9 @@ class DiscoveryResult(ContractModel):
     errors: tuple[NonEmptyText, ...] = ()
     started_at: AwareDatetime
     completed_at: AwareDatetime
+    stop_reason: DiscoveryStopReason | None = None
+    statistics: DiscoveryStatistics = Field(default_factory=DiscoveryStatistics)
+    limitations: tuple[NonEmptyText, ...] = ()
 
     @model_validator(mode="after")
     def validate_result(self) -> "DiscoveryResult":

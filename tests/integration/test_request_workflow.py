@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
 
 from agentic_scraper.__main__ import main
+from agentic_scraper.agents.discovery import QueryReformulator
 from agentic_scraper.agents.planning import PlanningAgent
 from agentic_scraper.interfaces.structured_output import ModelUnavailableError
+from agentic_scraper.models.discovery import SearchQuery, SearchResult
 from agentic_scraper.models.planning import (
     ClarificationExchange,
     ClarificationRequired,
@@ -18,12 +21,14 @@ from agentic_scraper.models.planning import (
     PlanReady,
 )
 from agentic_scraper.models.requests import DatasetRequest
+from agentic_scraper.services.source_evaluation import SourceEvaluator
 from agentic_scraper.workflows.planning import (
     build_planning_graph,
     initial_planning_state,
     run_planning_workflow,
 )
 from agentic_scraper.workflows.request_normalization import normalize_dataset_request
+from tests.fakes import FakeStructuredOutputModel
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -91,6 +96,24 @@ class FailingAgent(PlanningAgent):
         del request, clarification_history
         msg = "offline"
         raise ModelUnavailableError(msg)
+
+
+class CliSearchProvider:
+    """Return enough correlated structured sources to meet the default target."""
+
+    async def search(self, query: SearchQuery) -> tuple[SearchResult, ...]:
+        """Build deterministic results without Internet access."""
+        return tuple(
+            SearchResult(
+                query_id=query.query_id,
+                title=f"Transport source {index}",
+                url=f"https://data{index}.example.org/operators.csv",
+                rank=index,
+                provider="cli-fake",
+                retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
+            )
+            for index in range(1, query.max_results + 1)
+        )
 
 
 @pytest.mark.integration
@@ -163,3 +186,28 @@ def test_cli_reports_provider_failure(capsys: pytest.CaptureFixture[str]) -> Non
     captured = capsys.readouterr()
     assert exit_code == 1
     assert "Planning failed: offline" in captured.err
+
+
+@pytest.mark.integration
+def test_cli_runs_discovery_and_prints_progress(
+    plan_ready: PlanReady,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The opt-in CLI mode should emit DiscoveryResult JSON and a progress summary."""
+    exit_code = main(
+        ["Find transport data", "--discover"],
+        agent=ResultAgent(plan_ready),
+        search_provider=CliSearchProvider(),
+        source_evaluator=SourceEvaluator(),
+        reformulator=QueryReformulator(
+            FakeStructuredOutputModel(()),
+            max_validation_attempts=1,
+        ),
+    )
+
+    captured = capsys.readouterr()
+    output = json.loads(captured.out)
+    assert exit_code == 0
+    assert output["status"] == "completed"
+    assert output["stop_reason"] == "objective_reached"
+    assert "Discovery progress:" in captured.err

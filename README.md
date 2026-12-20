@@ -1,9 +1,9 @@
 # Agentic Scraper
 
 Agentic Scraper is the Python engine for turning natural-language requests into traceable
-datasets. Its first business capability is a Planning Agent that converts a request into either a
-validated collection plan or an explicit clarification request. It does not yet search or scrape
-websites through the CLI; the Brave Search adapter is available for future discovery composition.
+datasets. Its Planning Agent converts a request into a validated collection plan or an explicit
+clarification request. Its bounded Discovery Agent searches and ranks source metadata without
+downloading or scraping discovered pages.
 
 ## Goals
 
@@ -18,8 +18,8 @@ websites through the CLI; the Brave Search adapter is available for future disco
 Python 3.12, uv, LangGraph, Pydantic, Pydantic Settings, HTTPX, Ruff, Mypy, Pytest,
 Coverage.py, pre-commit, and GitHub Actions.
 
-HTTPX implements the Ollama and Brave Search HTTP adapters. Pydantic JSON Schema constrains model
-output, and Pydantic validates external responses before they can enter application state.
+HTTPX implements the Ollama, Groq, and Brave Search HTTP adapters. Pydantic JSON Schema constrains
+model output, and Pydantic validates external responses before they can enter application state.
 
 ## Installation
 
@@ -66,20 +66,58 @@ uv run agentic-scraper \
 Enter `/cancel` at any question to terminate explicitly. Ollama runs locally by default; standard
 tests never contact Ollama, Brave Search, or another external service.
 
+To use GroqCloud's free plan instead of local Ollama, create an API key in the Groq console and
+configure `.env`:
+
+```dotenv
+AGENTIC_SCRAPER_LLM_PROVIDER=groq
+AGENTIC_SCRAPER_LLM_MODEL=openai/gpt-oss-20b
+AGENTIC_SCRAPER_LLM_API_KEY=gsk_replace_me
+```
+
+The Groq adapter uses the fixed HTTPS Chat Completions endpoint and best-effort JSON Schema mode;
+application Pydantic validation and bounded retries remain authoritative. Available models and
+free-plan limits can change, so consult the
+[Groq structured-output models](https://console.groq.com/docs/structured-outputs) and
+[rate-limit table](https://console.groq.com/docs/rate-limits) when changing the model.
+
+Planning is the default and can be made explicit with `--plan-only`. To launch source discovery
+after planning, configure the Brave key and run:
+
+```bash
+uv run agentic-scraper \
+  "Create a dataset of public transport operators in Lubumbashi" \
+  --interactive \
+  --discover
+```
+
+Progress is written to stderr and validated `DiscoveryResult` JSON to stdout.
+
 ## Configuration
 
 | Environment variable | Purpose | Default |
 | --- | --- | --- |
-| `AGENTIC_SCRAPER_LLM_PROVIDER` | Provider selector; only `ollama` is implemented | `ollama` |
-| `AGENTIC_SCRAPER_LLM_MODEL` | Ollama model name | `qwen3:8b` |
+| `AGENTIC_SCRAPER_LLM_PROVIDER` | Provider selector: `ollama` or `groq` | `ollama` |
+| `AGENTIC_SCRAPER_LLM_MODEL` | Provider model ID | `qwen3:8b` |
 | `AGENTIC_SCRAPER_LLM_BASE_URL` | Ollama server URL | `http://localhost:11434` |
 | `AGENTIC_SCRAPER_LLM_TIMEOUT_SECONDS` | Per-generation timeout | `60` |
+| `AGENTIC_SCRAPER_LLM_MAX_OUTPUT_TOKENS` | Maximum generated tokens per Groq call | `8192` |
 | `AGENTIC_SCRAPER_LLM_MAX_VALIDATION_ATTEMPTS` | Total structured-output attempts, from 1 to 5 | `2` |
 | `AGENTIC_SCRAPER_PLANNING_MAX_CLARIFICATION_CYCLES` | Human clarification cycles, from 1 to 10 | `3` |
-| `AGENTIC_SCRAPER_LLM_API_KEY` | Optional authenticated-endpoint secret | unset |
+| `AGENTIC_SCRAPER_LLM_API_KEY` | Required Groq key or optional authenticated Ollama secret | unset |
 | `AGENTIC_SCRAPER_BRAVE_SEARCH_API_KEY` | Optional Brave Search subscription token | unset |
 | `AGENTIC_SCRAPER_BRAVE_SEARCH_TIMEOUT_SECONDS` | Per-request Brave timeout | `10` |
 | `AGENTIC_SCRAPER_BRAVE_SEARCH_MAX_RETRIES` | Additional transient Brave attempts, from 0 to 5 | `2` |
+| `AGENTIC_SCRAPER_DISCOVERY_MAX_ITERATIONS` | Maximum discovery loop iterations | `5` |
+| `AGENTIC_SCRAPER_DISCOVERY_MAX_QUERIES` | Maximum logical queries | `10` |
+| `AGENTIC_SCRAPER_DISCOVERY_MAX_PROVIDER_CALLS` | Maximum search-adapter invocations | `10` |
+| `AGENTIC_SCRAPER_DISCOVERY_MAX_CANDIDATES` | Maximum unique candidates retained | `100` |
+| `AGENTIC_SCRAPER_DISCOVERY_MAX_EVALUATIONS` | Maximum candidate evaluations | `100` |
+| `AGENTIC_SCRAPER_DISCOVERY_MAX_REFORMULATIONS` | Maximum strategy adaptations | `2` |
+| `AGENTIC_SCRAPER_DISCOVERY_MAX_DURATION_SECONDS` | Monotonic wall-time budget | `300` |
+| `AGENTIC_SCRAPER_DISCOVERY_MAX_STAGNANT_ITERATIONS` | Iterations without a new source | `2` |
+| `AGENTIC_SCRAPER_DISCOVERY_RESULTS_PER_QUERY` | Requested results per query | `10` |
+| `AGENTIC_SCRAPER_DISCOVERY_TARGET_SOURCES` | Unique-source discovery objective | `10` |
 
 Secrets are represented with `SecretStr`, excluded from logs, and must remain outside version
 control.
@@ -106,12 +144,12 @@ uv run ruff check --fix .
 
 ```text
 src/agentic_scraper/
-├── agents/         # Planning behavior and version-controlled prompts
+├── agents/         # Planning/reformulation behavior and version-controlled prompts
 ├── core/           # Typed configuration and cross-cutting logging
-├── infrastructure/ # Ollama and Brave Search HTTP adapters
+├── infrastructure/ # Ollama, Groq, and Brave Search HTTP adapters
 ├── interfaces/     # Provider-neutral model and search ports
 ├── models/         # Immutable validated input/output contracts
-├── services/       # Deterministic source processing
+├── services/       # Query, registry, processing, and evaluation behavior
 ├── workflows/      # LangGraph state, deterministic nodes, and routing
 └── __main__.py     # Thin terminal adapter and composition root
 tests/
@@ -120,14 +158,15 @@ tests/
 ```
 
 Dependencies point inward: planning contracts have no provider or LangGraph dependency; the agent
-depends on a `StructuredOutputModel` protocol; Ollama implements that port; and the CLI composes the
-concrete objects. LangGraph owns orchestration but not schema validation decisions or provider I/O.
+depends on a `StructuredOutputModel` protocol; Ollama and Groq implement that port; and the CLI
+composes the concrete objects. LangGraph owns orchestration but not schema validation decisions or
+provider I/O.
 
 The planning flow uses native LangGraph interrupts and checkpointing:
 
 ```text
 START -> normalize_request -> planning_agent -> validate_planning_result
-                                                |-> plan_ready -> END
+                                                |-> plan_ready -> Discovery subgraph -> END
                                                 |-> clarification limit -> END
                                                 `-> clarification_required
                                                           |
@@ -141,13 +180,11 @@ START -> normalize_request -> planning_agent -> validate_planning_result
 session. `request_id` and `clarification_id` prevent cross-session and stale responses. Checkpoints
 exist only for the lifetime of the current process; restarting the CLI loses suspended sessions.
 See [Planning Agent design](docs/planning.md) for the complete lifecycle and error policy. The
-provider-independent contracts for the next phase are documented in
-[Source discovery contracts](docs/discovery.md). Brave Search implements the
-[Search provider port](docs/search-providers.md), but no Discovery Agent or scraping behavior is
-implemented yet. The deterministic [Source processing service](docs/source-processing.md) prepares
-search results, and the provider-independent [Source Evaluator](docs/source-evaluation.md) combines
-metadata rules with bounded semantic assessment to rank every retained candidate. These components
-are not yet composed into a Discovery Agent or exposed by the CLI.
+Discovery design and contracts are documented in the [Discovery Agent](docs/discovery.md). Brave
+Search implements the [Search provider port](docs/search-providers.md). The deterministic
+[Source processing service](docs/source-processing.md) prepares results, and the provider-independent
+[Source Evaluator](docs/source-evaluation.md) combines metadata rules with bounded semantic
+assessment. Discovery composes these components but deliberately does not scrape or extract data.
 
 Configuration is immutable and loaded through `get_settings()`. Tests may instantiate `Settings`
 directly. Logging uses the standard library and intentionally does not serialize configuration.

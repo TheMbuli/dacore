@@ -10,6 +10,11 @@ correlation checks. Do not log prompts, raw model responses, authorization heade
 Only configure an authenticated and trusted Ollama endpoint; TLS is required when traffic leaves a
 trusted local network.
 
+`GroqStructuredOutputModel` sends its bearer token only to the fixed Groq HTTPS Chat Completions
+endpoint, disables redirects, applies a request timeout and output-token bound, and validates the
+response envelope without logging provider content. Groq model output remains untrusted and must
+pass the same provider-independent Pydantic validation as local model output.
+
 Every network integration must add and test the controls relevant to its trust boundary:
 
 - URL parsing and canonicalization with an explicit HTTP/HTTPS scheme allowlist.

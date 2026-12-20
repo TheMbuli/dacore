@@ -40,6 +40,21 @@ def test_settings_validate_attempt_limit_and_hide_api_key(monkeypatch: pytest.Mo
     assert "top-secret" not in repr(settings)
 
 
+def test_settings_require_credentials_for_groq(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Groq selection should require a secret while accepting a supported model."""
+    monkeypatch.setenv("AGENTIC_SCRAPER_LLM_PROVIDER", "groq")
+    monkeypatch.setenv("AGENTIC_SCRAPER_LLM_MODEL", "openai/gpt-oss-20b")
+    with pytest.raises(ValidationError, match="LLM_API_KEY"):
+        Settings(_env_file=None)
+
+    monkeypatch.setenv("AGENTIC_SCRAPER_LLM_API_KEY", "groq-secret")
+    settings = Settings(_env_file=None)
+
+    assert settings.llm_provider == "groq"
+    assert settings.llm_model == "openai/gpt-oss-20b"
+    assert "groq-secret" not in repr(settings)
+
+
 def test_settings_bound_clarification_cycles(monkeypatch: pytest.MonkeyPatch) -> None:
     """Human-in-the-loop cycles should have a small positive configured bound."""
     monkeypatch.setenv("AGENTIC_SCRAPER_PLANNING_MAX_CLARIFICATION_CYCLES", "0")

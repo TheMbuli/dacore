@@ -122,5 +122,6 @@ contracts or Planning Agent.
 
 A future provider implements `StructuredOutputModel`; it does not change contracts, the Planning
 Agent, or the workflow. Durable checkpoint storage can replace `InMemorySaver` at the workflow
-boundary. General conversation memory, source discovery, extraction, and additional agents remain
-outside the current scope.
+boundary. General conversation memory and extraction remain outside the current scope. A validated
+`PlanReady` result can now enter the independently testable [Discovery Agent](discovery.md);
+Discovery never runs for a pending or terminated planning result.

@@ -603,5 +603,3 @@ def _temporal_score(published_on: date, scope: TemporalScope) -> float:
     else:
         return 100.0
     return round(max(0.0, 100.0 * (1.0 - distance / 730.0)), 2)
-
- 

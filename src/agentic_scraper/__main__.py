@@ -1,24 +1,34 @@
 """Command-line interface for Agentic Scraper."""
 
 import argparse
+import asyncio
 import sys
 from collections.abc import Callable, Sequence
 
 from pydantic import ValidationError
 
+from agentic_scraper.agents.discovery import QueryReformulator
 from agentic_scraper.agents.planning import InvalidPlanningResponseError, PlanningAgent
 from agentic_scraper.core.config import Settings, get_settings
 from agentic_scraper.core.logging import configure_logging
+from agentic_scraper.infrastructure.brave_search import BraveSearchProvider
+from agentic_scraper.infrastructure.groq import GroqStructuredOutputModel
 from agentic_scraper.infrastructure.ollama import OllamaStructuredOutputModel
-from agentic_scraper.interfaces.structured_output import ModelProviderError
+from agentic_scraper.interfaces.search import SearchProvider, SearchProviderError
+from agentic_scraper.interfaces.structured_output import ModelProviderError, StructuredOutputModel
+from agentic_scraper.models.discovery import DiscoveryBudget, DiscoveryResult
 from agentic_scraper.models.planning import (
     ClarificationAnswer,
     ClarificationRequired,
     ClarificationResponse,
     PlanningTerminated,
+    PlanReady,
 )
 from agentic_scraper.models.requests import DatasetRequest
 from agentic_scraper.models.sessions import PlanningSessionSnapshot, PlanningSessionStatus
+from agentic_scraper.services.source_evaluation import SourceEvaluator
+from agentic_scraper.services.source_processing import SourceProcessor
+from agentic_scraper.workflows.discovery import run_discovery_workflow
 from agentic_scraper.workflows.sessions import PlanningSessionError, PlanningSessionManager
 
 
@@ -41,19 +51,118 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Prompt for clarification answers and resume until planning finishes.",
     )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--discover",
+        action="store_true",
+        help="Run bounded source discovery after a validated collection plan.",
+    )
+    mode.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="Generate only the collection plan (the default).",
+    )
     return parser
 
 
-def create_planning_agent(settings: Settings) -> PlanningAgent:
-    """Compose the configured provider adapter and planning agent."""
+def create_structured_output_model(settings: Settings) -> StructuredOutputModel:
+    """Compose the configured structured-output provider adapter."""
     api_key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
-    model = OllamaStructuredOutputModel(
+    if settings.llm_provider == "groq":
+        if api_key is None:  # pragma: no cover - enforced by Settings validation
+            msg = "Groq API key is required"
+            raise ValueError(msg)
+        return GroqStructuredOutputModel(
+            api_key=api_key,
+            model=settings.llm_model,
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_output_tokens=settings.llm_max_output_tokens,
+        )
+    return OllamaStructuredOutputModel(
         base_url=str(settings.llm_base_url),
         model=settings.llm_model,
         timeout_seconds=settings.llm_timeout_seconds,
         api_key=api_key,
     )
+
+
+def create_planning_agent(settings: Settings) -> PlanningAgent:
+    """Compose the configured provider adapter and planning agent."""
+    model = create_structured_output_model(settings)
     return PlanningAgent(model, max_validation_attempts=settings.llm_max_validation_attempts)
+
+
+def create_discovery_budget(settings: Settings) -> DiscoveryBudget:
+    """Translate immutable settings to the provider-independent budget contract."""
+    return DiscoveryBudget(
+        max_iterations=settings.discovery_max_iterations,
+        max_queries=settings.discovery_max_queries,
+        max_provider_calls=settings.discovery_max_provider_calls,
+        max_candidates=settings.discovery_max_candidates,
+        max_evaluations=settings.discovery_max_evaluations,
+        max_reformulations=settings.discovery_max_reformulations,
+        max_duration_seconds=settings.discovery_max_duration_seconds,
+        max_stagnant_iterations=settings.discovery_max_stagnant_iterations,
+        results_per_query=settings.discovery_results_per_query,
+        target_sources=settings.discovery_target_sources,
+    )
+
+
+async def _run_cli_discovery(
+    plan: PlanReady,
+    settings: Settings,
+    *,
+    search_provider: SearchProvider | None,
+    source_evaluator: SourceEvaluator | None,
+    reformulator: QueryReformulator | None,
+) -> DiscoveryResult:
+    """Compose concrete adapters at the CLI boundary and run discovery."""
+    model = None
+    if source_evaluator is None or reformulator is None:
+        model = create_structured_output_model(settings)
+    if source_evaluator is None:
+        if model is None:  # pragma: no cover - guarded by composition condition above
+            msg = "discovery evaluation model composition failed"
+            raise RuntimeError(msg)
+        evaluator = SourceEvaluator(model)
+    else:
+        evaluator = source_evaluator
+    if reformulator is None:
+        if model is None:  # pragma: no cover - guarded by composition condition above
+            msg = "query reformulation model composition failed"
+            raise RuntimeError(msg)
+        query_reformulator = QueryReformulator(
+            model,
+            max_validation_attempts=settings.llm_max_validation_attempts,
+        )
+    else:
+        query_reformulator = reformulator
+    budget = create_discovery_budget(settings)
+    if search_provider is not None:
+        return await run_discovery_workflow(
+            plan.plan,
+            budget,
+            search_provider,
+            SourceProcessor(),
+            evaluator,
+            reformulator=query_reformulator,
+        )
+    if settings.brave_search_api_key is None:
+        msg = "AGENTIC_SCRAPER_BRAVE_SEARCH_API_KEY is required for --discover"
+        raise SearchProviderError(msg)
+    async with BraveSearchProvider(
+        api_key=settings.brave_search_api_key.get_secret_value(),
+        timeout_seconds=settings.brave_search_timeout_seconds,
+        max_retries=settings.brave_search_max_retries,
+    ) as provider:
+        return await run_discovery_workflow(
+            plan.plan,
+            budget,
+            provider,
+            SourceProcessor(),
+            evaluator,
+            reformulator=query_reformulator,
+        )
 
 
 def run_interactive_session(
@@ -97,10 +206,13 @@ def run_interactive_session(
     return current
 
 
-def main(
+def main(  # noqa: PLR0913 - explicit injectable CLI boundaries keep tests offline
     argv: Sequence[str] | None = None,
     *,
     agent: PlanningAgent | None = None,
+    search_provider: SearchProvider | None = None,
+    source_evaluator: SourceEvaluator | None = None,
+    reformulator: QueryReformulator | None = None,
     input_func: Callable[[str], str] = input,
 ) -> int:
     """Run the command-line workflow and return a process exit code."""
@@ -131,6 +243,30 @@ def main(
         print(f"Planning failed: {error}", file=sys.stderr)
         return 1
     result = snapshot.result
+    if arguments.discover and isinstance(result, PlanReady):
+        try:
+            discovery_result = asyncio.run(
+                _run_cli_discovery(
+                    result,
+                    settings,
+                    search_provider=search_provider,
+                    source_evaluator=source_evaluator,
+                    reformulator=reformulator,
+                )
+            )
+        except (SearchProviderError, ModelProviderError, ValueError) as error:
+            print(f"Discovery failed: {error}", file=sys.stderr)
+            return 1
+        print(
+            "Discovery progress: "
+            f"iterations={discovery_result.statistics.iterations} "
+            f"queries={discovery_result.statistics.queries_executed} "
+            f"sources={len(discovery_result.sources)} "
+            f"stop_reason={discovery_result.stop_reason}",
+            file=sys.stderr,
+        )
+        print(discovery_result.model_dump_json(indent=2))
+        return 1 if discovery_result.status.value == "failed" else 0
     print(result.model_dump_json(indent=2))
     if isinstance(result, PlanningTerminated) and result.reason == "clarification_limit_reached":
         return 1

@@ -178,7 +178,6 @@ def test_brave_provider_preserves_absent_optional_metadata() -> None:
     ("changes", "message"),
     [
         ({"max_results": 21}, "at most 20"),
-        ({"geographic_scope": ("Central Africa",)}, "geographic_scope"),
         ({"preferred_domains": ("example.org",)}, "preferred-domain"),
         ({"language": "eng"}, "two-letter"),
         ({"query": "word " * 76}, "length limit"),
@@ -204,6 +203,24 @@ def test_brave_provider_rejects_unrepresentable_queries_before_http(
         run(client.aclose())
 
     assert calls == 0
+
+
+def test_brave_provider_applies_geographic_scope_as_literal_query_data() -> None:
+    """Free-text geography should constrain search without an unsafe country guess."""
+    received_query = ""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal received_query
+        received_query = request.url.params["q"]
+        return successful_response()
+
+    provider, client = make_provider(httpx.MockTransport(handler))
+    try:
+        run(provider.search(make_query(geographic_scope=('Central "Africa"',))))
+    finally:
+        run(client.aclose())
+
+    assert '"Central  Africa "' in received_query
 
 
 @pytest.mark.parametrize(

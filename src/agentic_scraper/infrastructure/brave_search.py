@@ -273,14 +273,14 @@ class BraveSearchProvider:
         if query.max_results > _MAX_RESULTS:
             msg = f"Brave Search supports at most {_MAX_RESULTS} results per query"
             raise UnsupportedSearchQueryError(msg)
-        if query.geographic_scope:
-            msg = "Brave Search cannot map free-text geographic_scope to a country safely"
-            raise UnsupportedSearchQueryError(msg)
         if query.preferred_domains:
             msg = "Brave Search cannot guarantee preferred-domain ranking without plan features"
             raise UnsupportedSearchQueryError(msg)
 
         query_text = query.query
+        for scope in query.geographic_scope:
+            safe_scope = scope.replace('"', " ")
+            query_text = f'{query_text} "{safe_scope}"'
         for domain in query.excluded_domains:
             query_text = f"{query_text} NOT site:{domain}"
         if len(query_text) > _MAX_QUERY_CHARACTERS or len(query_text.split()) > _MAX_QUERY_WORDS:

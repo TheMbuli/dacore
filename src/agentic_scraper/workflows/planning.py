@@ -186,6 +186,7 @@ def build_planning_graph(
     agent: PlanningAgent,
     *,
     checkpointer: InMemorySaver | None = None,
+    inherit_parent_checkpointer: bool = False,
 ) -> CompiledStateGraph[PlanningState, None, PlanningState, PlanningState]:
     """Build a resumable planning graph using an explicitly injected agent."""
 
@@ -221,7 +222,8 @@ def build_planning_graph(
             "planning_terminated": END,
         },
     )
-    return graph.compile(checkpointer=checkpointer or InMemorySaver())
+    resolved_checkpointer = None if inherit_parent_checkpointer else checkpointer or InMemorySaver()
+    return graph.compile(checkpointer=resolved_checkpointer)
 
 
 def run_planning_workflow(request: DatasetRequest, agent: PlanningAgent) -> PlanningOutcome:
