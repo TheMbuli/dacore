@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from agentic_scraper.models.access import AccessPolicy
+from agentic_scraper.models.access import AccessPolicy, BrowserPolicy
 
 
 class Settings(BaseSettings):
@@ -21,6 +21,7 @@ class Settings(BaseSettings):
         frozen=True,
     )
 
+    browser: BrowserPolicy = Field(default_factory=BrowserPolicy)
     access: AccessPolicy = Field(default_factory=AccessPolicy)
     environment: Literal["development", "test", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"

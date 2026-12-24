@@ -1,5 +1,7 @@
 # Fetcher port
 
+[Crawl4AIFetcher](browser.md) composes the HTTP adapter with a disposable offline browser.
+
 See the [HTTPX implementation](httpx-fetcher.md) for secure GET and local file ownership.
 
 Inject a Fetcher into the caller by argument. Each await fetch(request) handles one

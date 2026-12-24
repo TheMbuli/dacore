@@ -1,5 +1,10 @@
 # Scraping data contracts
 
+Browser results may also carry an initial_content_reference for the actual HTTP representation.
+This requires a successful browser result and two distinct stored keys. The main content_reference
+describes the rendered DOM. HTTP status and redirect provenance refer to the initial acquisition.
+See [offline rendering](browser.md) before consuming derived artifacts.
+
 ## Responsibility and boundary
 
 The scraping contracts define the data exchanged between source discovery, retrieval

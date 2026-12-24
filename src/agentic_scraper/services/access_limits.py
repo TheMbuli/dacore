@@ -25,6 +25,7 @@ class RateLimiter:
 
     def __post_init__(self) -> None:
         """Track active calls and host deadlines."""
+        self.rendering: Counter[str] = Counter()
         self.active: Counter[str] = Counter()
         self.until: dict[str, float] = {}
 

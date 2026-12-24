@@ -21,6 +21,9 @@ Coverage.py, pre-commit, and GitHub Actions.
 HTTPX implements the Ollama, Groq, and Brave Search HTTP adapters. Pydantic JSON Schema constrains
 model output, and Pydantic validates external responses before they can enter application state.
 
+The optional [Crawl4AI browser adapter](docs/browser.md) renders approved HTML in a
+fresh offline sandbox. Browser support is disabled by default.
+
 ## Installation
 
 Install [uv](https://docs.astral.sh/uv/), then run:

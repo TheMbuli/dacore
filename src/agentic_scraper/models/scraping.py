@@ -74,6 +74,8 @@ class ScrapingErrorCode(StrEnum):
     INVALID_CONTENT = "invalid_content"
     CANCELLED = "cancelled"
     INTERNAL_ERROR = "internal_error"
+    BROWSER_UNAVAILABLE = "browser_unavailable"
+    BUDGET_EXHAUSTED = "budget_exhausted"
 
 
 class ChecksumAlgorithm(StrEnum):
@@ -310,6 +312,7 @@ class FetchResult(ContractModel):
     fetch_id: UUID
     source_id: UUID
     original_url: HttpUrl
+    initial_content_reference: DocumentReference | None = None
     redirect_chain: tuple[HttpUrl, ...] = ()
     final_url: HttpUrl | None = None
     status: FetchStatus
@@ -326,6 +329,14 @@ class FetchResult(ContractModel):
     @model_validator(mode="after")
     def validate_outcome(self) -> "FetchResult":
         """Align terminal status, stored content, errors, and correlation identifiers."""
+        if self.initial_content_reference is not None and (
+            self.status != FetchStatus.SUCCEEDED
+            or self.fetch_method != FetchMethod.BROWSER
+            or self.content_reference is None
+            or self.content_reference.storage_key == self.initial_content_reference.storage_key
+        ):
+            msg = "initial content requires separate successful browser output"
+            raise ValueError(msg)
         if self.status is FetchStatus.SUCCEEDED:
             self._validate_success()
         else:

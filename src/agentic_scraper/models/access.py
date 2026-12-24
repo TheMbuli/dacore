@@ -11,6 +11,17 @@ from agentic_scraper.models.common import ContractModel, DomainName, PositiveInt
 PositiveFiniteFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 
+class BrowserPolicy(ContractModel):
+    """Deployment-only offline rendering limits."""
+
+    enabled: bool = False
+    navigation_seconds: PositiveFiniteFloat = 4
+    total_seconds: PositiveFiniteFloat = 8
+    max_pages: Annotated[int, Field(ge=1, le=4)] = 1
+    max_html_bytes: PositiveInt = 2_000_000
+    wait_until: Literal["domcontentloaded", "load"] = "load"
+
+
 class AccessPolicy(ContractModel):
     """Trusted deployment settings shared by all missions."""
 
