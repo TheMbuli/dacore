@@ -19,6 +19,8 @@ class AccessPolicy(ContractModel):
     allowed_domains: tuple[DomainName, ...] = ()
     blocked_domains: tuple[DomainName, ...] = ()
     max_redirects: Annotated[int, Field(ge=0, le=10)] = 0
+    connect_timeout: PositiveFiniteFloat = 3
+    read_timeout: PositiveFiniteFloat = 5
     timeout: PositiveFiniteFloat = 10
     lookup_timeout: PositiveFiniteFloat = 2
     max_bytes: PositiveInt = 5_000_000

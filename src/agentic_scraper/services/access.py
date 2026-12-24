@@ -57,7 +57,12 @@ def public(value: str) -> bool:
             and "%" not in value
             and address.is_global
         )
-    return address.is_global and not address.is_multicast and value != "168.63.129.16"
+    return (
+        address.is_global
+        and not address.is_multicast
+        and address not in ip_network("192.0.0.0/24")
+        and str(address) != "168.63.129.16"
+    )
 
 
 def matches(host: str, domains: tuple[str, ...]) -> bool:
@@ -151,6 +156,12 @@ class AccessPolicyService:
         return Reason.READY
 
     async def inspect_target(self, url: HttpUrl) -> tuple[Reason, tuple[str, ...]]:
+        """Check an ordinary target including crawler rules."""
+        return await self._inspect(url, bootstrap=False)
+
+    async def _inspect(  # noqa: PLR0911 - terminal policy outcomes
+        self, url: HttpUrl, *, bootstrap: bool
+    ) -> tuple[Reason, tuple[str, ...]]:
         """Bound each injected lookup and sanitize adapter failures."""
         if reason := restriction(url, self.policy, self.plan):
             return reason, ()
@@ -161,9 +172,11 @@ class AccessPolicyService:
                 addresses = await self.destinations(host)
             if not addresses:
                 return Reason.NETWORK, ()
+            if bootstrap:
+                return Reason.READY, addresses
             failure = Reason.UNREACHABLE
             parts = urlsplit(str(url))
-            async with asyncio.timeout(self.policy.lookup_timeout):
+            async with asyncio.timeout(self.policy.timeout):
                 reason = await self.rules(
                     f"{parts.scheme}://{parts.netloc}",
                     parts.path + ("?" + parts.query if parts.query else ""),
@@ -207,8 +220,36 @@ class AccessPolicyService:
         )
 
     @asynccontextmanager
-    async def admit(  # noqa: PLR0911 - terminal admission outcomes
+    async def admit(
         self, request: FetchRequest, *, redirects: int = 0, retries: int = 0
+    ) -> AsyncIterator[tuple[AccessDecision, StreamGuard | None]]:
+        """Require robots evaluation for all ordinary operations."""
+        async with self._reserve(request, redirects=redirects, retries=retries) as permit:
+            yield permit
+
+    @asynccontextmanager
+    async def admit_robots(
+        self, request: FetchRequest
+    ) -> AsyncIterator[tuple[AccessDecision, StreamGuard | None]]:
+        """Only bootstrap the fixed origin rules file."""
+        if (
+            request.url.path != "/robots.txt"
+            or request.url.query is not None
+            or request.url.fragment is not None
+        ):
+            yield self.decision(request, Reason.URL), None
+            return
+        async with self._reserve(request, bootstrap=True) as permit:
+            yield permit
+
+    @asynccontextmanager
+    async def _reserve(  # noqa: PLR0911 - terminal admission outcomes
+        self,
+        request: FetchRequest,
+        *,
+        redirects: int = 0,
+        retries: int = 0,
+        bootstrap: bool = False,
     ) -> AsyncIterator[tuple[AccessDecision, StreamGuard | None]]:
         """Hold a conditional permit only for the lifetime of this context."""
         host = (request.url.host or "").rstrip(".")
@@ -228,7 +269,7 @@ class AccessPolicyService:
             return
         try:
             async with asyncio.timeout(remaining):
-                reason, addresses = await self.inspect_target(request.url)
+                reason, addresses = await self._inspect(request.url, bootstrap=bootstrap)
         except TimeoutError:
             yield self.decision(request, Reason.TIMEOUT), None
             return

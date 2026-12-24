@@ -1,5 +1,7 @@
 # Fetcher port
 
+See the [HTTPX implementation](httpx-fetcher.md) for secure GET and local file ownership.
+
 Inject a Fetcher into the caller by argument. Each await fetch(request) handles one
 validated FetchRequest. The caller retains request_id and navigation ancestry, allocates
 the remaining ScrapingBudget and accounts for actual use. Preserve fetch_id, source_id

@@ -2,7 +2,7 @@
 
 ## Responsibility and boundary
 
-The scraping contracts define the data exchanged between source discovery, future retrieval
+The scraping contracts define the data exchanged between source discovery, retrieval
 adapters, document storage, and a future Extraction Agent. They contain no HTTP client, browser,
 crawler, storage backend, content parser, LangGraph state, or model behavior.
 
@@ -232,7 +232,10 @@ The names `validated_discovery_result` and `validated_collection_constraints` de
 outputs from earlier validated phases; no global fixture or hidden service is introduced by the
 contracts.
 
-## Security requirements for future implementations
+## Security requirements for retrieval implementations
+
+FetchResult.redirect_chain records the ordered destination URLs separately from the original
+URL. The default empty tuple preserves compatibility. See [HTTPXFetcher](httpx-fetcher.md).
 
 Before any retrieval adapter is implemented, it must add the controls in the project security
 baseline. In particular, adapters and schedulers must:

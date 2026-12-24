@@ -310,6 +310,7 @@ class FetchResult(ContractModel):
     fetch_id: UUID
     source_id: UUID
     original_url: HttpUrl
+    redirect_chain: tuple[HttpUrl, ...] = ()
     final_url: HttpUrl | None = None
     status: FetchStatus
     http_status: Annotated[int, Field(ge=100, le=599)] | None = None

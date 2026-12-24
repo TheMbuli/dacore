@@ -44,4 +44,4 @@ scanning and careful review.
 follow redirects, validates JSON and normalized contracts, bounds response size and time, and uses
 bounded retries. Search-result URLs are untrusted data and are never fetched by the adapter. DNS,
 redirect, restricted-network, content-type, and parser protections for those discovered URLs remain
-the responsibility of the future Scraping Engine.
+mandatory at the retrieval boundary. See [HTTPXFetcher](httpx-fetcher.md) for transport controls.

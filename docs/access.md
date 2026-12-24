@@ -15,7 +15,7 @@ flowchart TD
  B --> G[Mission and source budgets]
  G --> L[Shared rate limiter]
  L --> C[AccessDecision and optional StreamGuard]
- C -. conditional .-> T[Future pinned transport]
+ C -. conditional .-> T[Pinned HTTP transport]
  T -->|each redirect or retry| A
 ```
 
@@ -81,6 +81,6 @@ and files exceeding 512000 bytes. Valid permitted files and confirmed absence ar
 cached by origin for one hour by default, at most 24 hours. Zero disables reuse.
 Robots instructions grant no general permission to access or reuse data.
 
-DNS and robots providers are simulated in tests. The future transport must enforce
-the deadlines, peer checks, response type validation and streaming guards itself.
-Preflight cannot establish effective socket safety.
+[HTTPXFetcher](httpx-fetcher.md) implements the system resolver, robots bootstrap,
+peer check, deadlines, declared type validation and identity stream accounting.
+Other transports must independently enforce these controls.
