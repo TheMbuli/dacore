@@ -1,5 +1,6 @@
 """Ports implemented by external service adapters."""
 
+from agentic_scraper.interfaces.fetcher import Fetcher, FetcherError
 from agentic_scraper.interfaces.search import (
     SearchAuthenticationError,
     SearchProvider,
@@ -19,6 +20,8 @@ from agentic_scraper.interfaces.structured_output import (
 )
 
 __all__ = [
+    "Fetcher",
+    "FetcherError",
     "ModelProviderError",
     "ModelResponseError",
     "ModelTimeoutError",

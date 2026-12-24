@@ -93,6 +93,8 @@ uv run agentic-scraper \
 
 Progress is written to stderr and validated `DiscoveryResult` JSON to stdout.
 
+The [Fetcher port](docs/fetcher.md) defines bounded retrieval and offline test substitution.
+
 ## Configuration
 
 | Environment variable | Purpose | Default |
