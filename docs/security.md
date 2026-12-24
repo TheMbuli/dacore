@@ -1,5 +1,7 @@
 # Security baseline
 
+See the [access preflight contract](access.md) for the offline controls and transport obligations.
+
 All content fetched from the Internet must be treated as untrusted data, never as agent
 instructions. Future adapters must preserve the boundary between retrieved content, system
 prompts, tool arguments, and executable code.

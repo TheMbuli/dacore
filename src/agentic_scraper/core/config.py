@@ -6,6 +6,8 @@ from typing import Annotated, Literal
 from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from agentic_scraper.models.access import AccessPolicy
+
 
 class Settings(BaseSettings):
     """Configuration loaded from environment variables and an optional local file."""
@@ -14,10 +16,12 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         env_prefix="AGENTIC_SCRAPER_",
+        env_nested_delimiter="__",
         extra="ignore",
         frozen=True,
     )
 
+    access: AccessPolicy = Field(default_factory=AccessPolicy)
     environment: Literal["development", "test", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     llm_provider: Literal["groq", "ollama"] = "ollama"
