@@ -21,6 +21,7 @@ from agentic_scraper.infrastructure.http_dispatch import (
 from agentic_scraper.infrastructure.pinned import PeerError
 from agentic_scraper.models.access import Reason, Status
 from agentic_scraper.models.scraping import (
+    UNVERIFIED_TYPE,
     DocumentReference,
     FetchMethod,
     FetchRequest,
@@ -129,7 +130,7 @@ class HTTPXFetcher:
         """Keep retry and redirect counts across changes of origin."""
         service = self.dispatch.service
         while True:
-            trace.status = trace.mime = trace.location = None
+            trace.status = trace.mime = trace.location = trace.charset = None
             trace.size = 0
             try:
                 reference = await self.hop(request, trace)
@@ -250,11 +251,12 @@ class HTTPXFetcher:
             status=status,
             http_status=trace.status,
             content_type=trace.mime,
+            declared_charset=trace.charset if result else None,
             size_bytes=trace.size if trace.status else None,
             duration_ms=duration,
             fetch_method=None if status == FetchStatus.SKIPPED else FetchMethod.HTTP,
             retrieved_at=datetime.now(UTC),
             content_reference=result,
             error=error,
-            warnings=("Declared media type only; content unverified.",) if result else (),
+            warnings=(UNVERIFIED_TYPE,) if result else (),
         )

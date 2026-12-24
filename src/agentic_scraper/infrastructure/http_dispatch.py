@@ -41,6 +41,9 @@ TRANSIENT = frozenset({408, 429, 502, 503, 504})
 DENIED = frozenset({401, 403, 407, 451})
 
 
+CHARSET_LIMIT = 64
+
+
 class RetrievalError(RuntimeError):
     """Represent one stable failure without carrying the URL."""
 
@@ -61,6 +64,7 @@ class Trace:
     retries: int = 0
     size: int = 0
     mime: str | None = None
+    charset: str | None = None
     location: str | None = None
     staged: Path | None = None
 
@@ -206,6 +210,15 @@ class Dispatch:
             if mime not in MEDIA:
                 raise RetrievalError(Code.UNSUPPORTED_CONTENT)
             trace.mime = mime
+            for item in str(response.headers.get("content-type", "")).split(";")[1:]:
+                name, sep, value = item.partition("=")
+                if name.strip().lower() == "charset":
+                    label = value.strip().strip(chr(34)).strip()
+                    trace.charset = (
+                        label
+                        if sep and label and len(label) <= CHARSET_LIMIT and not trace.charset
+                        else "invalid"
+                    )
             async with asyncio.timeout(max(0, guard.deadline - guard.mission.clock())):
                 reference = await save(response, guard, folder, mime)
                 trace.staged = folder / reference.storage_key

@@ -30,6 +30,9 @@ MimeType = Annotated[
 MetadataValue = str | int | float | bool | None
 
 
+UNVERIFIED_TYPE = "Declared media type only; content unverified."
+
+
 class DocumentType(StrEnum):
     """Document formats identified from retrieved content."""
 
@@ -313,6 +316,9 @@ class FetchResult(ContractModel):
     source_id: UUID
     original_url: HttpUrl
     initial_content_reference: DocumentReference | None = None
+    declared_charset: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None
+    ) = None
     redirect_chain: tuple[HttpUrl, ...] = ()
     final_url: HttpUrl | None = None
     status: FetchStatus
@@ -526,7 +532,17 @@ class ScrapingResult(ContractModel):
             ):
                 msg = "scraped document URLs do not match its fetch result"
                 raise ValueError(msg)
-            if result.content_reference != document.raw_document:
+            if (
+                result.initial_content_reference
+                and document.raw_document == result.initial_content_reference
+                and document.processed_document != result.content_reference
+            ):
+                msg = "rendered reference does not match fetched snapshot"
+                raise ValueError(msg)
+            if document.raw_document not in (
+                result.content_reference,
+                result.initial_content_reference,
+            ):
                 msg = "scraped document raw reference does not match fetched content"
                 raise ValueError(msg)
             if result.retrieved_at != document.retrieved_at:

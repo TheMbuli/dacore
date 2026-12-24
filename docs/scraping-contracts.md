@@ -1,5 +1,11 @@
 # Scraping data contracts
 
+[Offline content processing](content-processing.md) consumes one successful FetchResult.
+The optional declared_charset preserves the HTTP charset label separately from the MIME value.
+For dual browser artifacts, a document referencing the initial response as raw_document must
+identify the actual rendered content_reference as processed_document. A document referencing
+the selected artifact directly remains valid. The processor creates no additional storage keys.
+
 Browser results may also carry an initial_content_reference for the actual HTTP representation.
 This requires a successful browser result and two distinct stored keys. The main content_reference
 describes the rendered DOM. HTTP status and redirect provenance refer to the initial acquisition.

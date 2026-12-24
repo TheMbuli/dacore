@@ -146,6 +146,12 @@ uv run ruff format .
 uv run ruff check --fix .
 ```
 
+## Offline content preparation
+
+The [Content Processing Engine](docs/content-processing.md) takes a validated fetch and prepares
+HTML evidence, native JSON or positioned text paragraphs for later extraction. It operates on local
+artifacts or verified bytes and can be called independently of the workflows.
+
 ## Architecture
 
 ```text

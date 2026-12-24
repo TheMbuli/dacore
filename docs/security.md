@@ -1,5 +1,11 @@
 # Security baseline
 
+[Offline content preparation](content-processing.md) treats parsed data, attributes, labels,
+links and JSON keys as untrusted evidence. Render inert output with context-specific escaping,
+keep evidence out of system instructions and never issue requests based on document links.
+Use a dedicated private acquisition directory. Do not accept a path or an unverified artifact
+reference from a remote caller.
+
 The [offline browser security boundary](browser.md) isolates page JavaScript from the backend,
 host files, credentials and network. Never execute the worker directly or introduce a fallback
 to a local browser when isolation fails.

@@ -7,6 +7,7 @@ from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentic_scraper.models.access import AccessPolicy, BrowserPolicy
+from agentic_scraper.models.content import ProcessingLimits
 
 
 class Settings(BaseSettings):
@@ -22,6 +23,7 @@ class Settings(BaseSettings):
     )
 
     browser: BrowserPolicy = Field(default_factory=BrowserPolicy)
+    processing: ProcessingLimits = Field(default_factory=ProcessingLimits)
     access: AccessPolicy = Field(default_factory=AccessPolicy)
     environment: Literal["development", "test", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
