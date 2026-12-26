@@ -227,7 +227,7 @@ class ScrapingEngine:
 
     async def _process(
         self, request: ScrapingRequest, fetch: FetchResult
-    ) -> tuple[ScrapedDocument, ...]:
+    ) -> tuple[tuple[ScrapedDocument, ...], FetchResult]:
         receipt = await self.store.save(
             ContentProcessingRequest(request_id=request.request_id, fetch=fetch),
             self.staging,
@@ -242,11 +242,11 @@ class ScrapingEngine:
         )
         if result.status not in {ProcessingStatus.SUCCESS, ProcessingStatus.PARTIAL}:
             await self.store.save_processed(result)
-            return ()
+            return (), persisted.fetch
         await self.store.save_processed(result)
         if result.processed_content is None:
-            return ()
-        return (result.processed_content.document,)
+            return (), persisted.fetch
+        return (result.processed_content.document,), persisted.fetch
 
     async def _probe_staging(self, fetch: FetchResult) -> bytes | None:
         """Read a bounded staging artifact without confusing it with permanent storage."""
@@ -260,7 +260,7 @@ class ScrapingEngine:
 
         return await asyncio.to_thread(read)
 
-    async def _run_source(  # noqa: C901
+    async def _run_source(  # noqa: C901, PLR0912
         self,
         request: ScrapingRequest,
         source: DiscoveredSource,
@@ -319,7 +319,11 @@ class ScrapingEngine:
         if result.status is not FetchStatus.SUCCEEDED:
             return _TaskOutcome(order, source, tuple(fetches), errors=tuple(errors))
         try:
-            documents = await self._process(request, result)
+            documents, persisted_fetch = await self._process(request, result)
+            for index, fetch in enumerate(fetches):
+                if fetch.fetch_id == persisted_fetch.fetch_id:
+                    fetches[index] = persisted_fetch
+                    break
         except DocumentStoreError:
             error = _error(
                 code=ScrapingErrorCode.INTERNAL_ERROR,

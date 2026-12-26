@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -29,6 +30,7 @@ from agentic_scraper.models.scraping import (
     ScrapingStopReason,
 )
 from agentic_scraper.services.source_evaluation import SourceEvaluator
+from agentic_scraper.workflows.collection import ScrapingRunner
 from agentic_scraper.workflows.planning import (
     build_planning_graph,
     initial_planning_state,
@@ -38,9 +40,11 @@ from agentic_scraper.workflows.request_normalization import normalize_dataset_re
 from tests.fakes import FakeStructuredOutputModel
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import AsyncIterator, Mapping
 
     from langchain_core.runnables import RunnableConfig
+
+    from agentic_scraper.workflows.collection import ScrapingRunner
 
 
 class StaticModel:
@@ -86,6 +90,28 @@ class ResultAgent(PlanningAgent):
             update={"request_id": request.request_id}
         )
         return self._result.model_copy(update={"clarification": clarification})
+
+
+class ClarifyingResultAgent(ResultAgent):
+    """Request one clarification, then return the configured plan."""
+
+    def __init__(self, clarification: ClarificationRequired, plan: PlanReady) -> None:
+        """Store the clarification and the resumed plan."""
+        super().__init__(plan)
+        self._clarification = clarification
+
+    def plan(
+        self,
+        request: DatasetRequest,
+        clarification_history: tuple[ClarificationExchange, ...] = (),
+    ) -> PlanningResult:
+        """Switch deterministically from clarification to plan-ready."""
+        if clarification_history:
+            return super().plan(request, clarification_history)
+        clarification = self._clarification.clarification.model_copy(
+            update={"request_id": request.request_id}
+        )
+        return self._clarification.model_copy(update={"clarification": clarification})
 
 
 class FailingAgent(PlanningAgent):
@@ -270,3 +296,78 @@ def test_cli_runs_full_collection_with_injected_engine(
     assert exit_code == 0
     assert output["status"] == "no_documents"
     assert "Collection progress:" in captured.err
+
+
+@pytest.mark.integration
+def test_cli_composes_production_runner_when_not_injected(
+    plan_ready: PlanReady,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production mode obtains the runner from the composition root lazily."""
+
+    @asynccontextmanager
+    async def fake_composition(_settings: object) -> AsyncIterator[ScrapingRunner]:
+        yield CliScrapingEngine()
+
+    monkeypatch.setattr("agentic_scraper.__main__.create_scraping_runner", fake_composition)
+    exit_code = main(
+        ["Find transport data", "--collect"],
+        agent=ResultAgent(plan_ready),
+        search_provider=CliSearchProvider(),
+        source_evaluator=SourceEvaluator(),
+        reformulator=QueryReformulator(
+            FakeStructuredOutputModel(()),
+            max_validation_attempts=1,
+        ),
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0, captured.err
+    assert json.loads(captured.out)["status"] == "no_documents"
+
+
+@pytest.mark.integration
+def test_cli_collection_resumes_clarification_in_langgraph(
+    plan_ready: PlanReady,
+    clarification_required: ClarificationRequired,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Collection mode resumes its native graph interrupt before scraping."""
+    exit_code = main(
+        ["Find transport data", "--collect", "--interactive"],
+        agent=ClarifyingResultAgent(clarification_required, plan_ready),
+        search_provider=CliSearchProvider(),
+        source_evaluator=SourceEvaluator(),
+        reformulator=QueryReformulator(
+            FakeStructuredOutputModel(()),
+            max_validation_attempts=1,
+        ),
+        scraping_engine=CliScrapingEngine(),
+        input_func=lambda _prompt: "Democratic Republic of the Congo",
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0, captured.err
+    assert json.loads(captured.out)["status"] == "no_documents"
+
+
+@pytest.mark.integration
+def test_cli_collect_noninteractive_returns_clarification_json(
+    clarification_required: ClarificationRequired,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Non-interactive collection preserves the clarification contract."""
+    exit_code = main(
+        ["Find transport data", "--collect"],
+        agent=ResultAgent(clarification_required),
+        search_provider=CliSearchProvider(),
+        source_evaluator=SourceEvaluator(),
+        reformulator=QueryReformulator(
+            FakeStructuredOutputModel(()),
+            max_validation_attempts=1,
+        ),
+    )
+
+    assert exit_code == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "clarification_required"

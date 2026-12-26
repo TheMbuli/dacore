@@ -92,7 +92,7 @@ def test_runner_executes_with_controlled_http_transport(tmp_path: Path) -> None:
     result_id = uuid4()
     now = datetime.now(UTC)
     source = DiscoveredSource(
-        url="https://example.org:443/data.csv",
+        url="https://example.org:443/data.html",
         discovery_queries=(query_id,),
         search_result_ids=(result_id,),
         discovered_at=now - timedelta(seconds=1),
@@ -124,8 +124,8 @@ def test_runner_executes_with_controlled_http_transport(tmp_path: Path) -> None:
             )
         return httpx.Response(
             200,
-            headers={"content-type": "text/csv"},
-            content=b"name,value\nAlice,1\n",
+            headers={"content-type": "text/html"},
+            content=b"<html><body><h1>Alice</h1></body></html>",
         )
 
     settings = Settings(storage={"root": tmp_path})
@@ -137,6 +137,7 @@ def test_runner_executes_with_controlled_http_transport(tmp_path: Path) -> None:
 
     result = asyncio.run(runner.run(request))
 
+    assert result.documents
     assert result.fetch_results[0].content_reference is not None
     fetch_id = result.fetch_results[0].fetch_id.hex
     assert (tmp_path / "runs" / request_id.hex / fetch_id / "raw").is_file()

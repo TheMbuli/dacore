@@ -80,10 +80,9 @@ only the immutable result, status, errors, statistics, selected sources, and doc
 references in checkpoint state. It never stores content bytes or adapter instances. Native
 planning interrupts resume before discovery or scraping can run.
 
-The CLI preserves `--plan-only` and `--discover`. `--collect` runs discovery and an injected
-scraping engine and prints validated `ScrapingResult` JSON. The deployment composition root
-must provide the engine and its mission-scoped access, fetcher, processor, staging, and
-document-store dependencies.
+The CLI preserves `--plan-only` and `--discover`. `--collect` constructs the production
+runner automatically and prints validated `ScrapingResult` JSON. Programmatic callers may
+still inject a runner for deterministic tests.
 
 ## Current limitations and next integration step
 

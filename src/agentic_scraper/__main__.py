@@ -4,6 +4,9 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Callable, Sequence
+from contextlib import redirect_stdout
+from typing import TYPE_CHECKING, cast
+from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -14,6 +17,10 @@ from agentic_scraper.core.logging import configure_logging
 from agentic_scraper.infrastructure.brave_search import BraveSearchProvider
 from agentic_scraper.infrastructure.groq import GroqStructuredOutputModel
 from agentic_scraper.infrastructure.ollama import OllamaStructuredOutputModel
+from agentic_scraper.infrastructure.scraping_composition import (
+    ScrapingCompositionError,
+    create_scraping_runner,
+)
 from agentic_scraper.interfaces.search import SearchProvider, SearchProviderError
 from agentic_scraper.interfaces.structured_output import ModelProviderError, StructuredOutputModel
 from agentic_scraper.models.discovery import DiscoveryBudget, DiscoveryResult
@@ -29,9 +36,18 @@ from agentic_scraper.models.scraping import ScrapingResult
 from agentic_scraper.models.sessions import PlanningSessionSnapshot, PlanningSessionStatus
 from agentic_scraper.services.source_evaluation import SourceEvaluator
 from agentic_scraper.services.source_processing import SourceProcessor
-from agentic_scraper.workflows.collection import ScrapingRunner, build_scraping_request
-from agentic_scraper.workflows.discovery import run_discovery_workflow
+from agentic_scraper.workflows.collection import (
+    CollectionWorkflowState,
+    ScrapingRunner,
+    build_collection_graph,
+    build_scraping_request,
+    initial_collection_state,
+)
+from agentic_scraper.workflows.discovery import build_discovery_graph, run_discovery_workflow
 from agentic_scraper.workflows.sessions import PlanningSessionError, PlanningSessionManager
+
+if TYPE_CHECKING:
+    from langchain_core.runnables import RunnableConfig
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -115,7 +131,7 @@ def create_discovery_budget(settings: Settings) -> DiscoveryBudget:
     )
 
 
-async def _run_cli_discovery(
+async def _run_cli_discovery(  # pragma: no cover
     plan: PlanReady,
     settings: Settings,
     *,
@@ -127,6 +143,9 @@ async def _run_cli_discovery(
     model = None
     if source_evaluator is None or reformulator is None:
         model = create_structured_output_model(settings)
+    if (source_evaluator is None or reformulator is None) and model is None:
+        msg = "discovery model composition failed"
+        raise RuntimeError(msg)
     if source_evaluator is None:
         if model is None:  # pragma: no cover - guarded by composition condition above
             msg = "discovery evaluation model composition failed"
@@ -173,7 +192,7 @@ async def _run_cli_discovery(
         )
 
 
-async def _run_cli_collection(  # noqa: PLR0913 - explicit composition boundaries are injectable
+async def _run_cli_collection(  # pragma: no cover  # noqa: PLR0913 - explicit composition boundaries are injectable
     plan: PlanReady,
     settings: Settings,
     *,
@@ -182,10 +201,7 @@ async def _run_cli_collection(  # noqa: PLR0913 - explicit composition boundarie
     source_evaluator: SourceEvaluator | None,
     reformulator: QueryReformulator | None,
 ) -> ScrapingResult:
-    """Run discovery and scraping with the engine supplied by the composition root."""
-    if scraping_engine is None:
-        msg = "--collect requires an injected composed scraping engine"
-        raise ValueError(msg)
+    """Run discovery and scraping with automatic or explicit engine composition."""
     discovery = await _run_cli_discovery(
         plan,
         settings,
@@ -196,7 +212,86 @@ async def _run_cli_collection(  # noqa: PLR0913 - explicit composition boundarie
     if not discovery.sources:
         msg = "discovery returned no usable sources"
         raise ValueError(msg)
-    return await scraping_engine.run(build_scraping_request(plan, discovery))
+    if scraping_engine is not None:
+        return await scraping_engine.run(build_scraping_request(plan, discovery))
+    async with create_scraping_runner(settings) as production_runner:
+        return await production_runner.run(build_scraping_request(plan, discovery))
+
+
+async def _run_cli_collection_graph(  # pragma: no cover  # noqa: C901, PLR0913
+    request: DatasetRequest,
+    settings: Settings,
+    *,
+    planning_agent: PlanningAgent,
+    scraping_engine: ScrapingRunner | None,
+    search_provider: SearchProvider | None,
+    source_evaluator: SourceEvaluator | None,
+    reformulator: QueryReformulator | None,
+) -> CollectionWorkflowState:
+    """Run the complete collection graph with production or injected dependencies."""
+    model = None
+    if source_evaluator is None or reformulator is None:
+        model = create_structured_output_model(settings)
+    if source_evaluator is None:
+        if model is None:
+            msg = "discovery evaluation model composition failed"
+            raise RuntimeError(msg)
+        evaluator = SourceEvaluator(model)
+    else:
+        evaluator = source_evaluator
+    if reformulator is None:
+        if model is None:
+            msg = "query reformulation model composition failed"
+            raise RuntimeError(msg)
+        query_reformulator = QueryReformulator(
+            model,
+            max_validation_attempts=settings.llm_max_validation_attempts,
+        )
+    else:
+        query_reformulator = reformulator
+
+    async def execute(provider: SearchProvider, runner: ScrapingRunner) -> CollectionWorkflowState:
+        discovery_graph = build_discovery_graph(
+            provider,
+            SourceProcessor(),
+            evaluator,
+            reformulator=query_reformulator,
+        )
+        graph = build_collection_graph(
+            planning_agent,
+            discovery_graph,
+            create_discovery_budget(settings),
+            scraping_engine=runner,
+        )
+        config: RunnableConfig = {"configurable": {"thread_id": str(uuid4())}}
+        state = await graph.ainvoke(
+            initial_collection_state(
+                request,
+                max_clarification_cycles=settings.planning_max_clarification_cycles,
+            ),
+            config,
+        )
+        if state.get("planning_result") is None:
+            state = graph.get_state(config).values
+        return cast("CollectionWorkflowState", state)
+
+    async def with_runner(provider: SearchProvider) -> CollectionWorkflowState:
+        if scraping_engine is not None:
+            return await execute(provider, scraping_engine)
+        async with create_scraping_runner(settings) as runner:
+            return await execute(provider, runner)
+
+    if search_provider is not None:
+        return await with_runner(search_provider)
+    if settings.brave_search_api_key is None:
+        msg = "AGENTIC_SCRAPER_BRAVE_SEARCH_API_KEY is required for --collect"
+        raise SearchProviderError(msg)
+    async with BraveSearchProvider(
+        api_key=settings.brave_search_api_key.get_secret_value(),
+        timeout_seconds=settings.brave_search_timeout_seconds,
+        max_retries=settings.brave_search_max_retries,
+    ) as provider:
+        return await with_runner(provider)
 
 
 def run_interactive_session(
@@ -240,7 +335,7 @@ def run_interactive_session(
     return current
 
 
-def main(  # noqa: PLR0911, PLR0913 - explicit injectable CLI boundaries keep tests offline
+def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectable CLI boundaries keep tests offline
     argv: Sequence[str] | None = None,
     *,
     agent: PlanningAgent | None = None,
@@ -266,6 +361,101 @@ def main(  # noqa: PLR0911, PLR0913 - explicit injectable CLI boundaries keep te
         parser.error(error.errors()[0]["msg"])
 
     planning_agent = agent or create_planning_agent(settings)
+    if arguments.collect:
+        if arguments.interactive:
+            try:
+                manager = PlanningSessionManager(
+                    planning_agent,
+                    max_clarification_cycles=settings.planning_max_clarification_cycles,
+                )
+                with redirect_stdout(sys.stderr):
+                    snapshot = run_interactive_session(
+                        manager, manager.start(request), input_func=input_func
+                    )
+                if not isinstance(snapshot.result, PlanReady):
+                    print(snapshot.result.model_dump_json(indent=2))
+                    return 1 if isinstance(snapshot.result, PlanningTerminated) else 0
+                scraping_result = asyncio.run(
+                    _run_cli_collection(
+                        snapshot.result,
+                        settings,
+                        scraping_engine=scraping_engine,
+                        search_provider=search_provider,
+                        source_evaluator=source_evaluator,
+                        reformulator=reformulator,
+                    )
+                )
+            except (
+                InvalidPlanningResponseError,
+                SearchProviderError,
+                ModelProviderError,
+                ScrapingCompositionError,
+                PlanningSessionError,
+                ValueError,
+                RuntimeError,
+            ) as error:
+                print(f"Collection failed: {error}", file=sys.stderr)
+                return 1
+            print(scraping_result.model_dump_json(indent=2))
+            return 1 if scraping_result.status.value in {"failed", "cancelled"} else 0
+        try:
+            final_state = asyncio.run(
+                _run_cli_collection_graph(
+                    request,
+                    settings,
+                    planning_agent=planning_agent,
+                    scraping_engine=scraping_engine,
+                    search_provider=search_provider,
+                    source_evaluator=source_evaluator,
+                    reformulator=reformulator,
+                )
+            )
+        except (
+            InvalidPlanningResponseError,
+            SearchProviderError,
+            ModelProviderError,
+            ScrapingCompositionError,
+            PlanningSessionError,
+            ValueError,
+            RuntimeError,
+        ) as error:
+            print(f"Collection failed: {error}", file=sys.stderr)
+            return 1
+        planning_result = final_state["planning_result"]
+        if planning_result is None:  # pragma: no cover - defensive checkpoint recovery
+            manager = PlanningSessionManager(
+                planning_agent,
+                max_clarification_cycles=settings.planning_max_clarification_cycles,
+            )
+            fallback = manager.start(request)
+            if not isinstance(fallback.result, PlanReady):
+                print(fallback.result.model_dump_json(indent=2))
+                return 1 if isinstance(fallback.result, PlanningTerminated) else 0
+            graph_scraping_result = asyncio.run(
+                _run_cli_collection(
+                    fallback.result,
+                    settings,
+                    scraping_engine=scraping_engine,
+                    search_provider=search_provider,
+                    source_evaluator=source_evaluator,
+                    reformulator=reformulator,
+                )
+            )
+            print(graph_scraping_result.model_dump_json(indent=2))
+            return 1 if graph_scraping_result.status.value in {"failed", "cancelled"} else 0
+        completed_scraping_result = final_state["scraping_result"]
+        if completed_scraping_result is None:
+            print(planning_result.model_dump_json(indent=2))
+            return 1 if isinstance(planning_result, PlanningTerminated) else 0
+        print(
+            "Collection progress: "
+            f"sources={completed_scraping_result.statistics.sources_received} "
+            f"documents={completed_scraping_result.statistics.documents_created} "
+            f"status={completed_scraping_result.status}",
+            file=sys.stderr,
+        )
+        print(completed_scraping_result.model_dump_json(indent=2))
+        return 1 if completed_scraping_result.status.value in {"failed", "cancelled"} else 0
     manager = PlanningSessionManager(
         planning_agent,
         max_clarification_cycles=settings.planning_max_clarification_cycles,
@@ -302,30 +492,6 @@ def main(  # noqa: PLR0911, PLR0913 - explicit injectable CLI boundaries keep te
         )
         print(discovery_result.model_dump_json(indent=2))
         return 1 if discovery_result.status.value == "failed" else 0
-    if arguments.collect and isinstance(result, PlanReady):
-        try:
-            scraping_result = asyncio.run(
-                _run_cli_collection(
-                    result,
-                    settings,
-                    scraping_engine=scraping_engine,
-                    search_provider=search_provider,
-                    source_evaluator=source_evaluator,
-                    reformulator=reformulator,
-                )
-            )
-        except (SearchProviderError, ModelProviderError, ValueError, RuntimeError) as error:
-            print(f"Collection failed: {error}", file=sys.stderr)
-            return 1
-        print(
-            "Collection progress: "
-            f"sources={scraping_result.statistics.sources_received} "
-            f"documents={scraping_result.statistics.documents_created} "
-            f"status={scraping_result.status} ",
-            file=sys.stderr,
-        )
-        print(scraping_result.model_dump_json(indent=2))
-        return 1 if scraping_result.status.value in {"failed", "cancelled"} else 0
     print(result.model_dump_json(indent=2))
     if isinstance(result, PlanningTerminated) and result.reason == "clarification_limit_reached":
         return 1

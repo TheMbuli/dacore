@@ -103,10 +103,10 @@ uv run agentic-scraper "Create a dataset of public transport operators in Lubumb
   --interactive --collect
 ```
 
-`--collect` is an explicit composition boundary: deployments inject a configured
-`ScrapingRunner` with the access policy, fetchers, content processor, staging area, and
-document store. Its output is a validated `ScrapingResult` containing opaque document
-references, statistics, and structured errors.
+`--collect` constructs the production `ScrapingRunner` automatically from the typed
+configuration. Tests and programmatic callers may still inject a deterministic runner. Its
+output is a validated `ScrapingResult` containing opaque document references, statistics, and
+structured errors.
 
 The [Fetcher port](docs/fetcher.md) defines bounded retrieval and offline test substitution.
 [HTTPXFetcher](docs/httpx-fetcher.md) retrieves individual approved resources into private files.
