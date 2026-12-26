@@ -193,7 +193,7 @@ class ScrapingRequest(ContractModel):
 
     request_id: UUID
     scraping_id: UUID = Field(default_factory=uuid4)
-    sources: Annotated[tuple[DiscoveredSource, ...], Field(min_length=1)]
+    sources: tuple[DiscoveredSource, ...] = ()
     budget: ScrapingBudget
     constraints: CollectionConstraints
     created_at: AwareDatetime

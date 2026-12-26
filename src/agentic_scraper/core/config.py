@@ -7,8 +7,17 @@ from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentic_scraper.models.access import AccessPolicy, BrowserPolicy
+from agentic_scraper.models.common import ContractModel
 from agentic_scraper.models.content import ProcessingLimits
 from agentic_scraper.models.storage import StoragePolicy
+
+
+class ScrapingEngineSettings(ContractModel):
+    """Conservative orchestration limits independent from network policy."""
+
+    max_concurrency: Annotated[int, Field(ge=1, le=100)] = 4
+    max_domain_concurrency: Annotated[int, Field(ge=1, le=100)] = 1
+    allow_browser_fallback: bool = False
 
 
 class Settings(BaseSettings):
@@ -24,6 +33,7 @@ class Settings(BaseSettings):
     )
 
     browser: BrowserPolicy = Field(default_factory=BrowserPolicy)
+    scraping: ScrapingEngineSettings = Field(default_factory=ScrapingEngineSettings)
     storage: StoragePolicy = Field(default_factory=StoragePolicy)
     processing: ProcessingLimits = Field(default_factory=ProcessingLimits)
     access: AccessPolicy = Field(default_factory=AccessPolicy)
