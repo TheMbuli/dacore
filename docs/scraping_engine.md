@@ -39,6 +39,30 @@ All boundaries are protocols or existing contracts, so tests can use determinist
 adapters without Internet, browsers, credentials, or an LLM. `ScrapingResult` contains
 references and provenance, not document bodies.
 
+## Production composition root
+
+`agentic_scraper.infrastructure.scraping_composition` is the production assembly boundary.
+Use `ProductionScrapingRunner` directly or the async factory:
+
+```python
+from agentic_scraper.core.config import get_settings
+from agentic_scraper.infrastructure.scraping_composition import create_scraping_runner
+
+async with create_scraping_runner(get_settings()) as runner:
+    result = await runner.run(request)
+```
+
+Each mission receives a fresh `ResourceGuard`, `RateLimiter`, access service, HTTP fetcher,
+private staging directory, processor, and engine. The `LocalDocumentStore` remains rooted at
+the configured storage directory and is isolated by the request identifier. HTTP-only mode is
+the default. Enabling browser support requires the provisioned offline sandbox; enabling
+browser fallback without browser support is rejected during composition.
+
+The runner uses `SystemResolver`, `SecureRobots`, `AccessPolicyService`, `PinnedTransport`,
+`HTTPXFetcher`, and `LocalDocumentStore`. The browser adapter is constructed only when enabled.
+Staging is removed after success, failure, or cancellation; published document bundles remain
+in the configured immutable store.
+
 ## LangGraph integration
 
 The checkpointed collection graph composes planning and discovery with an optional scraping

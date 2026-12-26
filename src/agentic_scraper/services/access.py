@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from pydantic import HttpUrl
 
 from agentic_scraper.models.access import AccessDecision, AccessPolicy, Reason, Status
-from agentic_scraper.models.planning import CollectionPlan
+from agentic_scraper.models.planning import CollectionConstraints, CollectionPlan
 from agentic_scraper.models.scraping import FetchRequest
 from agentic_scraper.services.access_limits import (
     BudgetExceededError,
@@ -70,10 +70,13 @@ def matches(host: str, domains: tuple[str, ...]) -> bool:
     return any(host == d or host.endswith("." + d) for d in domains)
 
 
-def restriction(url: HttpUrl, policy: AccessPolicy, plan: CollectionPlan) -> Reason | None:
+def restriction(
+    url: HttpUrl, policy: AccessPolicy, plan: CollectionPlan | CollectionConstraints
+) -> Reason | None:
     """Intersect system and plan scope before consulting external boundaries."""
     host = (url.host or "").rstrip(".")
-    user = plan.collection_constraints.user
+    constraints = plan.collection_constraints if isinstance(plan, CollectionPlan) else plan
+    user = constraints.user
     if (
         url.scheme not in policy.schemes
         or url.port not in policy.ports
@@ -111,14 +114,15 @@ class AccessPolicyService:
 
     def __init__(
         self,
-        plan: CollectionPlan,
+        plan: CollectionPlan | CollectionConstraints,
         guard: ResourceGuard,
         limiter: RateLimiter,
         dns: DNSResolver,
         robots: RobotsProvider,
     ) -> None:
         """Bind trusted collaborators once."""
-        self.plan = plan
+        self.request_id = plan.request_id if isinstance(plan, CollectionPlan) else None
+        self.constraints = plan.collection_constraints if isinstance(plan, CollectionPlan) else plan
         self.guard = guard
         self.limiter = limiter
         self.policy = limiter.policy
@@ -163,7 +167,7 @@ class AccessPolicyService:
         self, url: HttpUrl, *, bootstrap: bool
     ) -> tuple[Reason, tuple[str, ...]]:
         """Bound each injected lookup and sanitize adapter failures."""
-        if reason := restriction(url, self.policy, self.plan):
+        if reason := restriction(url, self.policy, self.constraints):
             return reason, ()
         host = (url.host or "").rstrip(".")
         failure = Reason.DNS
@@ -254,10 +258,8 @@ class AccessPolicyService:
         """Hold a conditional permit only for the lifetime of this context."""
         host = (request.url.host or "").rstrip(".")
         budget = self.guard.budget
-        if (
-            request.request_id != self.plan.request_id
-            or not 0 <= redirects <= self.policy.max_redirects
-        ):
+        request_id_mismatch = self.request_id is not None and request.request_id != self.request_id
+        if request_id_mismatch or not 0 <= redirects <= self.policy.max_redirects:
             yield self.decision(request, Reason.REDIRECT), None
             return
         remaining = min(request.timeout_seconds, self.guard.end - self.guard.clock())
@@ -279,9 +281,7 @@ class AccessPolicyService:
             yield self.decision(request, reason), None
             return
         try:
-            self.guard.check(
-                request, retries, self.plan.collection_constraints.operational.max_pages
-            )
+            self.guard.check(request, retries, self.constraints.operational.max_pages)
         except BudgetExceededError:
             yield self.decision(request, Reason.BUDGET), None
             return
