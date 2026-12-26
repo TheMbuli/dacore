@@ -21,6 +21,13 @@ from agentic_scraper.models.planning import (
     PlanReady,
 )
 from agentic_scraper.models.requests import DatasetRequest
+from agentic_scraper.models.scraping import (
+    ScrapingRequest,
+    ScrapingResult,
+    ScrapingStatistics,
+    ScrapingStatus,
+    ScrapingStopReason,
+)
 from agentic_scraper.services.source_evaluation import SourceEvaluator
 from agentic_scraper.workflows.planning import (
     build_planning_graph,
@@ -113,6 +120,33 @@ class CliSearchProvider:
                 retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
             )
             for index in range(1, query.max_results + 1)
+        )
+
+
+class CliScrapingEngine:
+    """Produce a deterministic empty terminal result for CLI composition tests."""
+
+    async def run(self, request: ScrapingRequest) -> ScrapingResult:
+        """Return a validated result correlated to the mission."""
+        now = datetime.now(UTC)
+        return ScrapingResult(
+            request_id=request.request_id,
+            scraping_id=request.scraping_id,
+            status=ScrapingStatus.NO_DOCUMENTS,
+            statistics=ScrapingStatistics(
+                sources_received=0,
+                sources_processed=0,
+                requests_attempted=0,
+                successful_fetches=0,
+                failed_fetches=0,
+                skipped_sources=0,
+                documents_created=0,
+                total_download_bytes=0,
+                duration_ms=0,
+            ),
+            stop_reason=ScrapingStopReason.NO_USABLE_DOCUMENTS,
+            started_at=now,
+            completed_at=now,
         )
 
 
@@ -211,3 +245,28 @@ def test_cli_runs_discovery_and_prints_progress(
     assert output["status"] == "completed"
     assert output["stop_reason"] == "objective_reached"
     assert "Discovery progress:" in captured.err
+
+
+@pytest.mark.integration
+def test_cli_runs_full_collection_with_injected_engine(
+    plan_ready: PlanReady,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The collection mode emits the scraping result and a bounded progress summary."""
+    exit_code = main(
+        ["Find transport data", "--collect"],
+        agent=ResultAgent(plan_ready),
+        search_provider=CliSearchProvider(),
+        source_evaluator=SourceEvaluator(),
+        reformulator=QueryReformulator(
+            FakeStructuredOutputModel(()),
+            max_validation_attempts=1,
+        ),
+        scraping_engine=CliScrapingEngine(),
+    )
+
+    captured = capsys.readouterr()
+    output = json.loads(captured.out)
+    assert exit_code == 0
+    assert output["status"] == "no_documents"
+    assert "Collection progress:" in captured.err

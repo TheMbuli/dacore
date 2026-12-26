@@ -39,10 +39,33 @@ All boundaries are protocols or existing contracts, so tests can use determinist
 adapters without Internet, browsers, credentials, or an LLM. `ScrapingResult` contains
 references and provenance, not document bodies.
 
+## LangGraph integration
+
+The checkpointed collection graph composes planning and discovery with an optional scraping
+node:
+
+```text
+START -> planning_subgraph -> discover -> discovery_subgraph
+                                      |-> no usable sources -> END
+                                      `-> scraping -> END
+```
+
+`build_collection_graph` accepts the engine through the `ScrapingRunner` protocol. The node
+creates a `ScrapingRequest` from the validated `PlanReady` and `DiscoveryResult`, retaining
+only the immutable result, status, errors, statistics, selected sources, and document
+references in checkpoint state. It never stores content bytes or adapter instances. Native
+planning interrupts resume before discovery or scraping can run.
+
+The CLI preserves `--plan-only` and `--discover`. `--collect` runs discovery and an injected
+scraping engine and prints validated `ScrapingResult` JSON. The deployment composition root
+must provide the engine and its mission-scoped access, fetcher, processor, staging, and
+document-store dependencies.
+
 ## Current limitations and next integration step
 
 Browser adapters that perform additional page requests must continue to share the same
 access service and resource guard. The current Crawl4AI adapter renders an offline snapshot;
-it is not a recursive crawler. LangGraph integration should call `run` from a graph node,
-persist the returned immutable result, and use a stable session `thread_id`; graph state
-should contain the result and references rather than mutable engine instances.
+it is not a recursive crawler. The engine is not exactly-once across a crash after storage
+publication and before checkpoint persistence; recovery should verify the run manifest and
+may repeat an idempotent fetch when no completed result is checkpointed. Extraction Agent
+integration remains the next workflow step.

@@ -96,6 +96,18 @@ uv run agentic-scraper \
 
 Progress is written to stderr and validated `DiscoveryResult` JSON to stdout.
 
+The collection graph can also pass selected sources to the scraping engine:
+
+```bash
+uv run agentic-scraper "Create a dataset of public transport operators in Lubumbashi" \
+  --interactive --collect
+```
+
+`--collect` is an explicit composition boundary: deployments inject a configured
+`ScrapingRunner` with the access policy, fetchers, content processor, staging area, and
+document store. Its output is a validated `ScrapingResult` containing opaque document
+references, statistics, and structured errors.
+
 The [Fetcher port](docs/fetcher.md) defines bounded retrieval and offline test substitution.
 [HTTPXFetcher](docs/httpx-fetcher.md) retrieves individual approved resources into private files.
 
@@ -201,9 +213,10 @@ Search implements the [Search provider port](docs/search-providers.md). The dete
 [Source processing service](docs/source-processing.md) prepares results, and the provider-independent
 [Source Evaluator](docs/source-evaluation.md) combines metadata rules with bounded semantic
 assessment. Discovery composes these components but deliberately does not scrape or extract data.
-The provider-independent [Scraping data contracts](docs/scraping-contracts.md) define the next
-boundary from selected sources through retrieval results and stored document references; no
-Scraping Engine is implemented yet.
+The provider-independent [Scraping data contracts](docs/scraping-contracts.md) define the
+boundary from selected sources through retrieval results and stored document references. The
+[Scraping Engine](docs/scraping_engine.md) is integrated as the final collection node; an
+Extraction Agent remains a future downstream component.
 
 Configuration is immutable and loaded through `get_settings()`. Tests may instantiate `Settings`
 directly. Logging uses the standard library and intentionally does not serialize configuration.

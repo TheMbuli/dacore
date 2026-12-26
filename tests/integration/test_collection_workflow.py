@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from uuid import uuid4
 
 import pytest
@@ -19,11 +19,20 @@ from agentic_scraper.models.planning import (
     PlanReady,
 )
 from agentic_scraper.models.requests import DatasetRequest
+from agentic_scraper.models.scraping import (
+    ScrapingRequest,
+    ScrapingResult,
+    ScrapingStatistics,
+    ScrapingStatus,
+    ScrapingStopReason,
+)
 from agentic_scraper.services.source_evaluation import SourceEvaluator
 from agentic_scraper.services.source_processing import SourceProcessor
 from agentic_scraper.workflows.collection import (
+    CollectionWorkflowState,
     build_collection_graph,
     initial_collection_state,
+    route_after_discovery,
 )
 from agentic_scraper.workflows.discovery import build_discovery_graph
 
@@ -89,6 +98,38 @@ class OneResultProvider:
                 provider="fake",
                 retrieved_at=_NOW,
             ),
+        )
+
+
+class FakeScrapingEngine:
+    """Return a small validated terminal result without external adapters."""
+
+    def __init__(self) -> None:
+        """Track the request sent by the graph node."""
+        self.request: ScrapingRequest | None = None
+
+    async def run(self, request: ScrapingRequest) -> ScrapingResult:
+        """Capture the provider-independent scraping request."""
+        self.request = request
+        now = datetime.now(UTC)
+        return ScrapingResult(
+            request_id=request.request_id,
+            scraping_id=request.scraping_id,
+            status=ScrapingStatus.NO_DOCUMENTS,
+            statistics=ScrapingStatistics(
+                sources_received=0,
+                sources_processed=0,
+                requests_attempted=0,
+                successful_fetches=0,
+                failed_fetches=0,
+                skipped_sources=0,
+                documents_created=0,
+                total_download_bytes=0,
+                duration_ms=0,
+            ),
+            stop_reason=ScrapingStopReason.NO_USABLE_DOCUMENTS,
+            started_at=now,
+            completed_at=now,
         )
 
 
@@ -166,3 +207,42 @@ def test_main_graph_preserves_interrupt_resume_before_discovery(
 
     assert provider.calls == 1
     assert state["discovery_result"] is not None
+
+
+@pytest.mark.integration
+def test_main_graph_routes_discovery_sources_to_scraping_engine(
+    dataset_request: DatasetRequest,
+    plan_ready: PlanReady,
+) -> None:
+    """The scraping node receives only validated plan and discovery contracts."""
+    engine = FakeScrapingEngine()
+    discovery = build_discovery_graph(
+        OneResultProvider(),
+        SourceProcessor(),
+        SourceEvaluator(clock=lambda: _NOW),
+    )
+    graph = build_collection_graph(
+        ReadyAgent(plan_ready),
+        discovery,
+        DiscoveryBudget(target_sources=1, max_reformulations=0),
+        scraping_engine=engine,
+    )
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid4())}}
+
+    state = asyncio.run(
+        graph.ainvoke(
+            initial_collection_state(dataset_request, max_clarification_cycles=3),
+            config,
+        )
+    )
+
+    assert engine.request is not None
+    assert engine.request.sources == state["selected_sources"]
+    assert state["scraping_result"].status is ScrapingStatus.NO_DOCUMENTS
+    assert state["collection_statistics"].documents_created == 0
+
+
+def test_collection_routes_empty_discovery_to_end() -> None:
+    """Empty discovery results never invoke scraping."""
+    state = cast("CollectionWorkflowState", {"discovery_result": None})
+    assert route_after_discovery(state) == "end"
