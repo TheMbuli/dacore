@@ -5,9 +5,10 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from time import monotonic
-from typing import Never, Protocol
+from typing import Never
 from uuid import uuid5
 
+from agentic_scraper.interfaces.content_reader import ContentReader
 from agentic_scraper.models.content import (
     ContentProcessingRequest,
     ContentProcessingResult,
@@ -18,7 +19,6 @@ from agentic_scraper.models.content import (
 )
 from agentic_scraper.models.scraping import (
     UNVERIFIED_TYPE,
-    DocumentReference,
     DocumentType,
     FetchMethod,
     FetchStatus,
@@ -28,13 +28,7 @@ from agentic_scraper.services.access_limits import BudgetExceededError, Resource
 from agentic_scraper.services.content_detection import BINARY, charset, classify, intended
 from agentic_scraper.services.content_parsers import BlockBuilder, ContentParser, registry
 
-
-class ContentReader(Protocol):
-    """Resolve a trusted key to at most limit plus one bytes."""
-
-    def read(self, reference: DocumentReference, limit: int) -> bytes:
-        """Return original bytes unchanged or raise OSError."""
-        ...
+__all__ = ("ContentProcessor", "ContentReader")
 
 
 class RejectedContentError(ValueError):

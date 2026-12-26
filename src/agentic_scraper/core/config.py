@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentic_scraper.models.access import AccessPolicy, BrowserPolicy
 from agentic_scraper.models.content import ProcessingLimits
+from agentic_scraper.models.storage import StoragePolicy
 
 
 class Settings(BaseSettings):
@@ -23,6 +24,7 @@ class Settings(BaseSettings):
     )
 
     browser: BrowserPolicy = Field(default_factory=BrowserPolicy)
+    storage: StoragePolicy = Field(default_factory=StoragePolicy)
     processing: ProcessingLimits = Field(default_factory=ProcessingLimits)
     access: AccessPolicy = Field(default_factory=AccessPolicy)
     environment: Literal["development", "test", "production"] = "development"

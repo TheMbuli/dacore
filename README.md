@@ -154,6 +154,10 @@ artifacts or verified bytes and can be called independently of the workflows.
 
 ## Architecture
 
+[Document Storage](docs/document-storage.md) promotes private fetcher artifacts into
+immutable, run-scoped evidence. Prepare the returned request and pass opaque references
+to downstream consumers. Keep the storage directory private and separate from staging.
+
 ```text
 src/agentic_scraper/
 ├── agents/         # Planning/reformulation behavior and version-controlled prompts

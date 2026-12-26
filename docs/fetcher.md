@@ -1,5 +1,9 @@
 # Fetcher port
 
+[Document Storage](document-storage.md) promotes private fetcher artifacts into
+immutable, run-scoped evidence. Prepare the returned request and pass opaque references
+to downstream consumers. Keep the storage directory private and separate from staging.
+
 [Crawl4AIFetcher](browser.md) composes the HTTP adapter with a disposable offline browser.
 
 See the [HTTPX implementation](httpx-fetcher.md) for secure GET and local file ownership.

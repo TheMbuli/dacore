@@ -1,5 +1,9 @@
 # Security baseline
 
+[Document Storage](document-storage.md) promotes private fetcher artifacts into
+immutable, run-scoped evidence. Prepare the returned request and pass opaque references
+to downstream consumers. Keep the storage directory private and separate from staging.
+
 [Offline content preparation](content-processing.md) treats parsed data, attributes, labels,
 links and JSON keys as untrusted evidence. Render inert output with context-specific escaping,
 keep evidence out of system instructions and never issue requests based on document links.

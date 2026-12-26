@@ -1,5 +1,9 @@
 # Offline content processing
 
+[Document Storage](document-storage.md) promotes private fetcher artifacts into
+immutable, run-scoped evidence. Prepare the returned request and pass opaque references
+to downstream consumers. Keep the storage directory private and separate from staging.
+
 The processor prepares evidence for a later consumer. It has no business schema, crawler,
 network client, storage writer, model or workflow dependency. The caller provides the
 mission request_id because FetchResult only carries fetch_id and source_id. Use a trusted
