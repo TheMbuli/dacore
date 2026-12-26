@@ -66,6 +66,7 @@ addopts = "--strict-config --strict-markers"
 testpaths = ["tests"]
 markers = [
     "integration: tests that exercise multiple internal components without external services",
+    "real_e2e: tests that require explicitly enabled external services and network access",
 ]
 
 [tool.coverage.run]

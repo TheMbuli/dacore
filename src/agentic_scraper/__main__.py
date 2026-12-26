@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import redirect_stdout
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
@@ -272,7 +272,25 @@ async def _run_cli_collection_graph(  # pragma: no cover  # noqa: C901, PLR0913
             config,
         )
         if state.get("planning_result") is None:
-            state = graph.get_state(config).values
+            checkpoint = graph.get_state(config)
+            state = checkpoint.values
+            if state.get("planning_result") is None:
+                for task in checkpoint.tasks:
+                    for pending_interrupt in task.interrupts:
+                        value = pending_interrupt.value
+                        if not isinstance(value, Mapping):
+                            continue
+                        clarification = value.get("clarification")
+                        if not isinstance(clarification, Mapping):
+                            continue
+                        state = {
+                            **state,
+                            "planning_result": ClarificationRequired(
+                                status="clarification_required",
+                                clarification=clarification,
+                            ),
+                        }
+                        return cast("CollectionWorkflowState", state)
         return cast("CollectionWorkflowState", state)
 
     async def with_runner(provider: SearchProvider) -> CollectionWorkflowState:
@@ -423,26 +441,11 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
             return 1
         planning_result = final_state["planning_result"]
         if planning_result is None:  # pragma: no cover - defensive checkpoint recovery
-            manager = PlanningSessionManager(
-                planning_agent,
-                max_clarification_cycles=settings.planning_max_clarification_cycles,
+            print(
+                "Collection failed: the workflow ended without a planning result",
+                file=sys.stderr,
             )
-            fallback = manager.start(request)
-            if not isinstance(fallback.result, PlanReady):
-                print(fallback.result.model_dump_json(indent=2))
-                return 1 if isinstance(fallback.result, PlanningTerminated) else 0
-            graph_scraping_result = asyncio.run(
-                _run_cli_collection(
-                    fallback.result,
-                    settings,
-                    scraping_engine=scraping_engine,
-                    search_provider=search_provider,
-                    source_evaluator=source_evaluator,
-                    reformulator=reformulator,
-                )
-            )
-            print(graph_scraping_result.model_dump_json(indent=2))
-            return 1 if graph_scraping_result.status.value in {"failed", "cancelled"} else 0
+            return 1
         completed_scraping_result = final_state["scraping_result"]
         if completed_scraping_result is None:
             print(planning_result.model_dump_json(indent=2))

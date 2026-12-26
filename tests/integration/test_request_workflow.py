@@ -75,6 +75,7 @@ class ResultAgent(PlanningAgent):
     def __init__(self, result: PlanningResult) -> None:
         """Store the planning result fixture."""
         self._result = result
+        self.call_count = 0
 
     def plan(
         self,
@@ -82,6 +83,7 @@ class ResultAgent(PlanningAgent):
         clarification_history: tuple[ClarificationExchange, ...] = (),
     ) -> PlanningResult:
         """Return the fixture with the CLI-generated request identifier."""
+        self.call_count += 1
         del clarification_history
         if isinstance(self._result, PlanReady):
             plan = self._result.plan.model_copy(update={"request_id": request.request_id})
@@ -358,9 +360,10 @@ def test_cli_collect_noninteractive_returns_clarification_json(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Non-interactive collection preserves the clarification contract."""
+    agent = ResultAgent(clarification_required)
     exit_code = main(
         ["Find transport data", "--collect"],
-        agent=ResultAgent(clarification_required),
+        agent=agent,
         search_provider=CliSearchProvider(),
         source_evaluator=SourceEvaluator(),
         reformulator=QueryReformulator(
@@ -371,3 +374,4 @@ def test_cli_collect_noninteractive_returns_clarification_json(
 
     assert exit_code == 0
     assert json.loads(capsys.readouterr().out)["status"] == "clarification_required"
+    assert agent.call_count == 1
