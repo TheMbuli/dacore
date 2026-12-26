@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     browser: BrowserPolicy = Field(default_factory=BrowserPolicy)
     scraping: ScrapingEngineSettings = Field(default_factory=ScrapingEngineSettings)
     storage: StoragePolicy = Field(default_factory=StoragePolicy)
+    session_database_path: str = "data/sessions.sqlite3"
+    session_page_size: Annotated[int, Field(ge=1, le=500)] = 50
     processing: ProcessingLimits = Field(default_factory=ProcessingLimits)
     access: AccessPolicy = Field(default_factory=AccessPolicy)
     environment: Literal["development", "test", "production"] = "development"

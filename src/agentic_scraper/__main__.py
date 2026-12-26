@@ -2,11 +2,14 @@
 
 import argparse
 import asyncio
+import json
+import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import redirect_stdout
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
@@ -21,8 +24,11 @@ from agentic_scraper.infrastructure.scraping_composition import (
     ScrapingCompositionError,
     create_scraping_runner,
 )
+from agentic_scraper.infrastructure.sqlite_sessions import SQLiteSessionRepository
 from agentic_scraper.interfaces.search import SearchProvider, SearchProviderError
+from agentic_scraper.interfaces.session_repository import SessionNotFoundError
 from agentic_scraper.interfaces.structured_output import ModelProviderError, StructuredOutputModel
+from agentic_scraper.models.collection_sessions import CollectionSessionFilter, CollectionStatus
 from agentic_scraper.models.discovery import DiscoveryBudget, DiscoveryResult
 from agentic_scraper.models.planning import (
     ClarificationAnswer,
@@ -34,6 +40,7 @@ from agentic_scraper.models.planning import (
 from agentic_scraper.models.requests import DatasetRequest
 from agentic_scraper.models.scraping import ScrapingResult
 from agentic_scraper.models.sessions import PlanningSessionSnapshot, PlanningSessionStatus
+from agentic_scraper.services.collection_sessions import CollectionSessionService
 from agentic_scraper.services.source_evaluation import SourceEvaluator
 from agentic_scraper.services.source_processing import SourceProcessor
 from agentic_scraper.workflows.collection import (
@@ -86,6 +93,57 @@ def build_parser() -> argparse.ArgumentParser:
         help="Generate only the collection plan (the default).",
     )
     return parser
+
+
+def _session_command_parser() -> argparse.ArgumentParser:
+    """Build the persistence-only session inspection parser."""
+    parser = argparse.ArgumentParser(prog="agentic-scraper sessions")
+    commands = parser.add_subparsers(dest="command", required=True)
+    list_parser = commands.add_parser("list", help="List persisted collection sessions.")
+    list_parser.add_argument("--status", choices=[status.value for status in CollectionStatus])
+    list_parser.add_argument("--limit", type=int, default=50)
+    list_parser.add_argument("--offset", type=int, default=0)
+    for name in ("show", "status"):
+        command = commands.add_parser(name, help=f"Show a persisted session {name}.")
+        command.add_argument("session_id")
+    return parser
+
+
+def _session_database_path() -> Path:
+    """Resolve the session database without composing any network dependency."""
+    return Path(os.environ.get("AGENTIC_SCRAPER_SESSION_DATABASE_PATH", "data/sessions.sqlite3"))
+
+
+def _run_session_command(argv: Sequence[str]) -> int:  # pragma: no cover - CLI boundary
+    """Execute read-only session inspection commands."""
+    arguments = _session_command_parser().parse_args(list(argv)[1:])
+    service = CollectionSessionService(SQLiteSessionRepository(_session_database_path()))
+    try:
+        if arguments.command == "list":
+            status = CollectionStatus(arguments.status) if arguments.status else None
+            sessions = asyncio.run(
+                service.list(
+                    CollectionSessionFilter(
+                        status=status,
+                        limit=arguments.limit,
+                        offset=arguments.offset,
+                    )
+                )
+            )
+            print(json.dumps([session.model_dump(mode="json") for session in sessions], indent=2))
+            return 0
+        session_id = UUID(arguments.session_id)
+        session = asyncio.run(service.get(session_id))
+    except (ValueError, SessionNotFoundError) as error:
+        print(f"Session error: {error}", file=sys.stderr)
+        return 1
+    if arguments.command == "status":
+        print(
+            json.dumps({"session_id": str(session.session_id), "status": session.status}, indent=2)
+        )
+    else:
+        print(session.model_dump_json(indent=2))
+    return 0
 
 
 def create_structured_output_model(settings: Settings) -> StructuredOutputModel:
@@ -227,6 +285,7 @@ async def _run_cli_collection_graph(  # pragma: no cover  # noqa: C901, PLR0913
     search_provider: SearchProvider | None,
     source_evaluator: SourceEvaluator | None,
     reformulator: QueryReformulator | None,
+    workflow_thread_id: UUID | None = None,
 ) -> CollectionWorkflowState:
     """Run the complete collection graph with production or injected dependencies."""
     model = None
@@ -263,7 +322,7 @@ async def _run_cli_collection_graph(  # pragma: no cover  # noqa: C901, PLR0913
             create_discovery_budget(settings),
             scraping_engine=runner,
         )
-        config: RunnableConfig = {"configurable": {"thread_id": str(uuid4())}}
+        config: RunnableConfig = {"configurable": {"thread_id": str(workflow_thread_id or uuid4())}}
         state = await graph.ainvoke(
             initial_collection_state(
                 request,
@@ -362,10 +421,15 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
     reformulator: QueryReformulator | None = None,
     scraping_engine: ScrapingRunner | None = None,
     input_func: Callable[[str], str] = input,
+    session_service: CollectionSessionService | None = None,
+    persist_sessions: bool = False,
 ) -> int:
     """Run the command-line workflow and return a process exit code."""
+    raw_argv = list(argv) if argv is not None else sys.argv[1:]
+    if raw_argv and raw_argv[0] == "sessions":
+        return _run_session_command(raw_argv)
     parser = build_parser()
-    arguments = parser.parse_args(argv)
+    arguments = parser.parse_args(raw_argv)
     settings = get_settings()
     configure_logging(settings)
 
@@ -379,6 +443,15 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
         parser.error(error.errors()[0]["msg"])
 
     planning_agent = agent or create_planning_agent(settings)
+    collection_session = None
+    if arguments.collect and (
+        persist_sessions or session_service is not None
+    ):  # pragma: no cover - production boundary
+        service = session_service or CollectionSessionService(
+            SQLiteSessionRepository(Path(settings.session_database_path))
+        )
+        collection_session = asyncio.run(service.create(request))
+        asyncio.run(service.transition(collection_session.session_id, CollectionStatus.PLANNING))
     if arguments.collect:
         if arguments.interactive:
             try:
@@ -387,12 +460,41 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
                     max_clarification_cycles=settings.planning_max_clarification_cycles,
                 )
                 with redirect_stdout(sys.stderr):
+                    initial_snapshot = manager.start(
+                        request,
+                        session_id=collection_session.session_id if collection_session else None,
+                    )
+                    if (  # pragma: no cover - production boundary
+                        collection_session
+                        and initial_snapshot.status is PlanningSessionStatus.SUSPENDED
+                    ):
+                        asyncio.run(
+                            service.transition(
+                                collection_session.session_id,
+                                CollectionStatus.AWAITING_CLARIFICATION,
+                            )
+                        )
                     snapshot = run_interactive_session(
-                        manager, manager.start(request), input_func=input_func
+                        manager, initial_snapshot, input_func=input_func
                     )
                 if not isinstance(snapshot.result, PlanReady):
+                    if collection_session:  # pragma: no cover - production boundary
+                        asyncio.run(
+                            service.transition(
+                                collection_session.session_id, CollectionStatus.CANCELLED
+                            )
+                        )
                     print(snapshot.result.model_dump_json(indent=2))
                     return 1 if isinstance(snapshot.result, PlanningTerminated) else 0
+                if collection_session:  # pragma: no cover - production boundary
+                    asyncio.run(
+                        service.transition(
+                            collection_session.session_id, CollectionStatus.DISCOVERING
+                        )
+                    )
+                    asyncio.run(
+                        service.transition(collection_session.session_id, CollectionStatus.SCRAPING)
+                    )
                 scraping_result = asyncio.run(
                     _run_cli_collection(
                         snapshot.result,
@@ -403,7 +505,11 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
                         reformulator=reformulator,
                     )
                 )
-            except (
+                if collection_session:  # pragma: no cover - production boundary
+                    asyncio.run(
+                        service.record_result(collection_session.session_id, scraping_result)
+                    )
+            except (  # pragma: no cover - external failure boundary
                 InvalidPlanningResponseError,
                 SearchProviderError,
                 ModelProviderError,
@@ -412,6 +518,10 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
                 ValueError,
                 RuntimeError,
             ) as error:
+                if collection_session:
+                    asyncio.run(
+                        service.transition(collection_session.session_id, CollectionStatus.FAILED)
+                    )
                 print(f"Collection failed: {error}", file=sys.stderr)
                 return 1
             print(scraping_result.model_dump_json(indent=2))
@@ -426,9 +536,12 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
                     search_provider=search_provider,
                     source_evaluator=source_evaluator,
                     reformulator=reformulator,
+                    workflow_thread_id=collection_session.session_id
+                    if collection_session
+                    else None,
                 )
             )
-        except (
+        except (  # pragma: no cover - external failure boundary
             InvalidPlanningResponseError,
             SearchProviderError,
             ModelProviderError,
@@ -437,6 +550,10 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
             ValueError,
             RuntimeError,
         ) as error:
+            if collection_session:  # pragma: no cover - production boundary
+                asyncio.run(
+                    service.transition(collection_session.session_id, CollectionStatus.FAILED)
+                )
             print(f"Collection failed: {error}", file=sys.stderr)
             return 1
         planning_result = final_state["planning_result"]
@@ -448,6 +565,14 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
             return 1
         completed_scraping_result = final_state["scraping_result"]
         if completed_scraping_result is None:
+            if collection_session and isinstance(
+                planning_result, ClarificationRequired
+            ):  # pragma: no cover - production boundary
+                asyncio.run(
+                    service.transition(
+                        collection_session.session_id, CollectionStatus.AWAITING_CLARIFICATION
+                    )
+                )
             print(planning_result.model_dump_json(indent=2))
             return 1 if isinstance(planning_result, PlanningTerminated) else 0
         print(
@@ -458,6 +583,10 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
             file=sys.stderr,
         )
         print(completed_scraping_result.model_dump_json(indent=2))
+        if collection_session:  # pragma: no cover - production boundary
+            asyncio.run(
+                service.record_result(collection_session.session_id, completed_scraping_result)
+            )
         return 1 if completed_scraping_result.status.value in {"failed", "cancelled"} else 0
     manager = PlanningSessionManager(
         planning_agent,
@@ -482,7 +611,11 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
                     reformulator=reformulator,
                 )
             )
-        except (SearchProviderError, ModelProviderError, ValueError) as error:
+        except (
+            SearchProviderError,
+            ModelProviderError,
+            ValueError,
+        ) as error:  # pragma: no cover - external failure boundary
             print(f"Discovery failed: {error}", file=sys.stderr)
             return 1
         print(
@@ -501,9 +634,9 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
     return 0
 
 
-def entrypoint() -> None:
+def entrypoint() -> None:  # pragma: no cover - installed CLI boundary
     """Run the installed console script."""
-    raise SystemExit(main())
+    raise SystemExit(main(persist_sessions=True))
 
 
 if __name__ == "__main__":

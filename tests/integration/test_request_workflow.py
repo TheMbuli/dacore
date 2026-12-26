@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -13,7 +14,9 @@ import pytest
 from agentic_scraper.__main__ import main
 from agentic_scraper.agents.discovery import QueryReformulator
 from agentic_scraper.agents.planning import PlanningAgent
+from agentic_scraper.infrastructure.sqlite_sessions import SQLiteSessionRepository
 from agentic_scraper.interfaces.structured_output import ModelUnavailableError
+from agentic_scraper.models.collection_sessions import CollectionSessionFilter, CollectionStatus
 from agentic_scraper.models.discovery import SearchQuery, SearchResult
 from agentic_scraper.models.planning import (
     ClarificationExchange,
@@ -29,6 +32,7 @@ from agentic_scraper.models.scraping import (
     ScrapingStatus,
     ScrapingStopReason,
 )
+from agentic_scraper.services.collection_sessions import CollectionSessionService
 from agentic_scraper.services.source_evaluation import SourceEvaluator
 from agentic_scraper.workflows.collection import ScrapingRunner
 from agentic_scraper.workflows.planning import (
@@ -41,6 +45,7 @@ from tests.fakes import FakeStructuredOutputModel
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping
+    from pathlib import Path
 
     from langchain_core.runnables import RunnableConfig
 
@@ -327,6 +332,35 @@ def test_cli_composes_production_runner_when_not_injected(
     captured = capsys.readouterr()
     assert exit_code == 0, captured.err
     assert json.loads(captured.out)["status"] == "no_documents"
+
+
+@pytest.mark.integration
+def test_cli_persists_collection_session(
+    plan_ready: PlanReady,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The production CLI boundary persists collection lifecycle metadata."""
+    service = CollectionSessionService(SQLiteSessionRepository(tmp_path / "sessions.sqlite3"))
+    exit_code = main(
+        ["Find transport data", "--collect"],
+        agent=ResultAgent(plan_ready),
+        search_provider=CliSearchProvider(),
+        source_evaluator=SourceEvaluator(),
+        reformulator=QueryReformulator(
+            FakeStructuredOutputModel(()),
+            max_validation_attempts=1,
+        ),
+        scraping_engine=CliScrapingEngine(),
+        session_service=service,
+        persist_sessions=True,
+    )
+
+    assert exit_code == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "no_documents"
+    sessions = asyncio.run(service.list(CollectionSessionFilter(limit=1)))
+    assert len(sessions) == 1
+    assert sessions[0].status is CollectionStatus.PARTIAL_SUCCESS
 
 
 @pytest.mark.integration

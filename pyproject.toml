@@ -50,6 +50,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/agentic_scraper/__main__.py" = ["T201"] # Standard output is the CLI contract.
+"src/agentic_scraper/infrastructure/sqlite_sessions.py" = ["EM101", "EM102", "TRY003", "TRY301"]
+"src/agentic_scraper/services/collection_sessions.py" = ["EM101", "EM102", "TRY003"]
 "tests/**/*.py" = ["INP001", "S101"]
 
 [tool.ruff.format]

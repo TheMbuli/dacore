@@ -108,6 +108,18 @@ configuration. Tests and programmatic callers may still inject a deterministic r
 output is a validated `ScrapingResult` containing opaque document references, statistics, and
 structured errors.
 
+Collection runs launched through the installed CLI also persist lifecycle metadata in
+`data/sessions.sqlite3`. Inspect them without initializing external services:
+
+```bash
+uv run agentic-scraper sessions list
+uv run agentic-scraper sessions show <session_id>
+uv run agentic-scraper sessions status <session_id>
+```
+
+See [Collection Session Management](docs/collection-sessions.md) for lifecycle transitions,
+SQLite configuration, optimistic concurrency, and current resume limitations.
+
 The [Fetcher port](docs/fetcher.md) defines bounded retrieval and offline test substitution.
 [HTTPXFetcher](docs/httpx-fetcher.md) retrieves individual approved resources into private files.
 
@@ -126,6 +138,8 @@ The [Fetcher port](docs/fetcher.md) defines bounded retrieval and offline test s
 | `AGENTIC_SCRAPER_BRAVE_SEARCH_API_KEY` | Optional Brave Search subscription token | unset |
 | `AGENTIC_SCRAPER_BRAVE_SEARCH_TIMEOUT_SECONDS` | Per-request Brave timeout | `10` |
 | `AGENTIC_SCRAPER_BRAVE_SEARCH_MAX_RETRIES` | Additional transient Brave attempts, from 0 to 5 | `2` |
+| `AGENTIC_SCRAPER_SESSION_DATABASE_PATH` | SQLite collection-session database | `data/sessions.sqlite3` |
+| `AGENTIC_SCRAPER_SESSION_PAGE_SIZE` | Default bounded session page size | `50` |
 | `AGENTIC_SCRAPER_DISCOVERY_MAX_ITERATIONS` | Maximum discovery loop iterations | `5` |
 | `AGENTIC_SCRAPER_DISCOVERY_MAX_QUERIES` | Maximum logical queries | `10` |
 | `AGENTIC_SCRAPER_DISCOVERY_MAX_PROVIDER_CALLS` | Maximum search-adapter invocations | `10` |
