@@ -389,6 +389,45 @@ def test_cli_collection_resumes_clarification_in_langgraph(
 
 
 @pytest.mark.integration
+def test_persisted_collection_session_returns_to_planning_after_clarification(
+    plan_ready: PlanReady,
+    clarification_required: ClarificationRequired,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A resumed interactive collection records the planning transition before discovery."""
+    service = CollectionSessionService(SQLiteSessionRepository(tmp_path / "sessions.sqlite3"))
+    exit_code = main(
+        ["Find transport data", "--collect", "--interactive"],
+        agent=ClarifyingResultAgent(clarification_required, plan_ready),
+        search_provider=CliSearchProvider(),
+        source_evaluator=SourceEvaluator(),
+        reformulator=QueryReformulator(
+            FakeStructuredOutputModel(()),
+            max_validation_attempts=1,
+        ),
+        scraping_engine=CliScrapingEngine(),
+        input_func=lambda _prompt: "Democratic Republic of the Congo",
+        session_service=service,
+        persist_sessions=True,
+    )
+
+    assert exit_code == 0, capsys.readouterr().err
+    sessions = asyncio.run(service.list(CollectionSessionFilter(limit=1)))
+    assert len(sessions) == 1
+    assert sessions[0].status is CollectionStatus.PARTIAL_SUCCESS
+    assert [item.status for item in asyncio.run(service.history(sessions[0].session_id))] == [
+        CollectionStatus.CREATED,
+        CollectionStatus.PLANNING,
+        CollectionStatus.AWAITING_CLARIFICATION,
+        CollectionStatus.PLANNING,
+        CollectionStatus.DISCOVERING,
+        CollectionStatus.SCRAPING,
+        CollectionStatus.PARTIAL_SUCCESS,
+    ]
+
+
+@pytest.mark.integration
 def test_cli_collect_noninteractive_returns_clarification_json(
     clarification_required: ClarificationRequired,
     capsys: pytest.CaptureFixture[str],

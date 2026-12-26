@@ -35,7 +35,12 @@ _TRANSITIONS: dict[CollectionStatus, frozenset[CollectionStatus]] = {
         }
     ),
     CollectionStatus.AWAITING_CLARIFICATION: frozenset(
-        {CollectionStatus.PLANNING, CollectionStatus.CANCELLED, CollectionStatus.INTERRUPTED}
+        {
+            CollectionStatus.PLANNING,
+            CollectionStatus.CANCELLED,
+            CollectionStatus.FAILED,
+            CollectionStatus.INTERRUPTED,
+        }
     ),
     CollectionStatus.DISCOVERING: frozenset(
         {

@@ -488,6 +488,9 @@ def main(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit injectabl
                     return 1 if isinstance(snapshot.result, PlanningTerminated) else 0
                 if collection_session:  # pragma: no cover - production boundary
                     asyncio.run(
+                        service.transition(collection_session.session_id, CollectionStatus.PLANNING)
+                    )
+                    asyncio.run(
                         service.transition(
                             collection_session.session_id, CollectionStatus.DISCOVERING
                         )
