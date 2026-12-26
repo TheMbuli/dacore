@@ -120,6 +120,10 @@ uv run agentic-scraper sessions status <session_id>
 See [Collection Session Management](docs/collection-sessions.md) for lifecycle transitions,
 SQLite configuration, optimistic concurrency, and current resume limitations.
 
+The future Extraction Agent boundary is defined by the [Extraction Data Contracts](docs/extraction-contracts.md).
+These contracts reuse the Planning Agent's `DatasetSchema` and the Scraping Engine's opaque
+`DocumentReference`; they do not perform extraction or proof verification themselves.
+
 The [Fetcher port](docs/fetcher.md) defines bounded retrieval and offline test substitution.
 [HTTPXFetcher](docs/httpx-fetcher.md) retrieves individual approved resources into private files.
 
